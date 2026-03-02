@@ -1,7 +1,0 @@
-{
-  "/_not-found/page": "/_not-found",
-  "/api/generate/route": "/api/generate",
-  "/api/webhooks/stripe/route": "/api/webhooks/stripe",
-  "/dashboard/page": "/dashboard",
-  "/page": "/"
-}
