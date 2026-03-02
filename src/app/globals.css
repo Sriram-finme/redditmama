@@ -1,0 +1,81 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 240 2% 6%;
+    /* #030303 */
+    --foreground: 210 5% 85%;
+    /* #D7DADC */
+    --card: 240 2% 11%;
+    /* #1A1A1B */
+    --card-foreground: 210 5% 85%;
+    --popover: 240 2% 11%;
+    --popover-foreground: 210 5% 85%;
+    --primary: 15 100% 50%;
+    /* #FF4500 */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 2% 16%;
+    /* #272729 */
+    --secondary-foreground: 210 5% 85%;
+    --muted: 240 2% 16%;
+    --muted-foreground: 210 5% 55%;
+    /* #818384 */
+    --border: 240 2% 21%;
+    /* #343536 */
+    --input: 240 2% 16%;
+    /* #272729 */
+    --ring: 15 100% 50%;
+    --radius: 0.25rem;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-[#030303] text-[#D7DADC] font-sans antialiased;
+  }
+}
+
+.reddit-card {
+  @apply bg-[#1A1A1B] border border-[#343536] rounded-[4px] hover:border-[#818384] transition-colors focus-within:border-[#818384];
+}
+
+.reddit-input {
+  @apply bg-[#272729] border border-[#343536] text-[#D7DADC] rounded-[4px] hover:border-[#D7DADC] focus:border-[#D7DADC] focus:bg-[#1A1A1B] focus:outline-none px-3 py-2 transition-colors;
+}
+
+.reddit-btn-primary {
+  @apply bg-[#D7DADC] text-[#1A1A1B] text-sm font-bold rounded-full px-4 h-9 hover:bg-white active:bg-[#C6C6C6] transition-colors inline-flex items-center justify-center;
+}
+
+.reddit-btn-brand {
+  @apply bg-[#FF4500] text-white text-sm font-bold rounded-full px-4 h-9 hover:bg-[#FF5414] active:bg-[#E03D00] transition-colors inline-flex items-center justify-center;
+}
+
+.reddit-btn-secondary {
+  @apply bg-transparent text-[#D7DADC] text-sm font-bold rounded-full px-4 h-9 border border-[#D7DADC] hover:bg-[#272729] transition-colors inline-flex items-center justify-center;
+}
+
+/* Base custom scroll */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #343536;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #818384;
+}
