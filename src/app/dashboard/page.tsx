@@ -1,939 +1,1151 @@
-'use client';
+// @ts-nocheck
+"use client";
 
-import { useState } from 'react';
-import { db } from '@/lib/db';
-import { id } from '@instantdb/react';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-    Loader2, Search, Activity, Crosshair, Zap, ShieldCheck,
-    MessageCircle, BarChart2, Radio, Building2, LogOut,
-    ArrowUp, ArrowDown, MessageSquare, Share, MoreHorizontal,
-    TrendingUp, CheckCircle, ShieldAlert, Bell, Plus, Image as ImageIcon, Link as LinkIcon, Menu, Copy, Check, Bookmark, Archive
-} from 'lucide-react';
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Label } from "@/components/ui/label";
+import { useState, useEffect, useRef } from "react";
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell } from "recharts";
 
-// ----------------------------------------------------
-// Base Subramp Component
-// ----------------------------------------------------
-export default function SubrampApp() {
-    const { isLoading, user } = db.useAuth();
-    const [devModeUser, setDevModeUser] = useState<any>(null);
+const COLORS = {
+  bg: "#080A0F", bgEl: "#0D1117", bgOv: "#111820", border: "#1C2530",
+  brand: "#FF4500", brandGlow: "#FF6934", brandMuted: "rgba(255,69,0,0.1)",
+  textPri: "#E8EDF5", textSec: "#7A8899", textMut: "#3D4D5C",
+  success: "#22D3A0", warning: "#F5A623", info: "#4A9EFF", danger: "#F87171"
+};
 
-    if (isLoading) {
-        return (
-            <div className="flex h-screen w-full items-center justify-center bg-[#030303]">
-                <Loader2 className="animate-spin text-[#FF4500]" size={48} />
-            </div>
-        );
+const css = `
+  @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&family=JetBrains+Mono:wght@400;500&display=swap');
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #080A0F; color: #E8EDF5; font-family: 'DM Sans', sans-serif; }
+  ::-webkit-scrollbar { width: 3px; } ::-webkit-scrollbar-track { background: #080A0F; } ::-webkit-scrollbar-thumb { background: #1C2530; border-radius: 2px; }
+  ::selection { background: rgba(255,69,0,0.2); color: #FF6934; }
+  @keyframes fadeUp { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes pulse { 0%,100% { opacity:0.5; } 50% { opacity:1; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+  @keyframes bounce { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-4px); } }
+  .fade-up { animation: fadeUp 0.35s ease-out forwards; }
+  .pulse { animation: pulse 2s ease-in-out infinite; }
+  .spin { animation: spin 0.8s linear infinite; }
+  .shimmer { background: linear-gradient(90deg, #0D1117 25%, #1C2530 50%, #0D1117 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite; border-radius: 4px; }
+`;
+
+// ── Shared primitives ──────────────────────────────────────────────────────────
+
+const Logo = ({ size = 28 }) => (
+  <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
+    <rect width="32" height="32" rx="8" fill="#FF4500" />
+    <circle cx="16" cy="16" r="9" stroke="white" strokeWidth="1.5" fill="none" opacity="0.9" />
+    <circle cx="21" cy="19" r="2" fill="white" />
+    <circle cx="11" cy="19" r="2" fill="white" />
+    <circle cx="23" cy="13" r="1.5" fill="white" opacity="0.7" />
+    <path d="M11 22.5c0-1.38 2.24-2.5 5-2.5s5 1.12 5 2.5" stroke="white" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+  </svg>
+);
+
+const Card = ({ children, style = {}, className = "", onClick }) => (
+  <div onClick={onClick} className={className} style={{ background: COLORS.bgEl, border: `1px solid ${COLORS.border}`, borderRadius: 12, ...style }}>{children}</div>
+);
+
+const Btn = ({ children, onClick, variant = "primary", style = {}, disabled = false, size = "md" }) => {
+  const pad = size === "sm" ? "6px 12px" : "9px 18px";
+  const base = { display: "inline-flex", alignItems: "center", gap: 6, border: "none", borderRadius: 8, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "'DM Sans',sans-serif", fontWeight: 500, transition: "all 0.18s", opacity: disabled ? 0.5 : 1, fontSize: size === "sm" ? 12 : 13.5, padding: pad, ...style };
+  if (variant === "primary") return <button onClick={onClick} disabled={disabled} style={{ ...base, background: COLORS.brand, color: "white" }}
+    onMouseEnter={e => { if (!disabled) e.currentTarget.style.background = COLORS.brandGlow; e.currentTarget.style.transform = "translateY(-1px)"; }}
+    onMouseLeave={e => { e.currentTarget.style.background = COLORS.brand; e.currentTarget.style.transform = "translateY(0)"; }}>{children}</button>;
+  return <button onClick={onClick} disabled={disabled} style={{ ...base, background: "transparent", color: COLORS.textSec, border: `1px solid ${COLORS.border}` }}
+    onMouseEnter={e => { if (!disabled) { e.currentTarget.style.background = "rgba(255,255,255,0.04)"; e.currentTarget.style.color = COLORS.textPri; } }}
+    onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = COLORS.textSec; }}>{children}</button>;
+};
+
+const Badge = ({ children, color = COLORS.textSec, bg = COLORS.bgOv }) => (
+  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 8px", borderRadius: 20, fontSize: 11, fontWeight: 500, background: bg, color, border: `1px solid ${color}30` }}>{children}</span>
+);
+
+const ScoreBar = ({ score, color }) => (
+  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+    <div style={{ flex: 1, height: 4, borderRadius: 2, background: COLORS.border, overflow: "hidden" }}>
+      <div style={{ width: `${score}%`, height: "100%", borderRadius: 2, background: color, transition: "width 1s ease" }} />
+    </div>
+    <span style={{ fontSize: 11, fontWeight: 600, color, minWidth: 20, textAlign: "right" }}>{score}</span>
+  </div>
+);
+
+const Input = ({ value, onChange, placeholder, type = "text", style = {} }) => (
+  <input value={value} onChange={onChange} type={type} placeholder={placeholder}
+    style={{ width: "100%", background: "#080A0F", border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: "9px 13px", fontFamily: "'DM Sans',sans-serif", fontSize: 13.5, color: COLORS.textPri, outline: "none", transition: "border 0.2s", ...style }}
+    onFocus={e => e.target.style.borderColor = COLORS.brand}
+    onBlur={e => e.target.style.borderColor = COLORS.border} />
+);
+
+const Textarea = ({ value, onChange, placeholder, rows = 4 }) => (
+  <textarea value={value} onChange={onChange} placeholder={placeholder} rows={rows}
+    style={{ width: "100%", background: "#080A0F", border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: "9px 13px", fontFamily: "'DM Sans',sans-serif", fontSize: 13, color: COLORS.textPri, outline: "none", resize: "none", transition: "border 0.2s" }}
+    onFocus={e => e.target.style.borderColor = COLORS.brand}
+    onBlur={e => e.target.style.borderColor = COLORS.border} />
+);
+
+// ── Nav items ──────────────────────────────────────────────────────────────────
+
+const NAV = [
+  { id: "dashboard", label: "Overview", icon: "▦" },
+  { id: "discover", label: "Discover", icon: "⊕" },
+  { id: "campaigns", label: "Post Generator", icon: "✦" },
+  { id: "history", label: "Post History", icon: "☰" },
+  { id: "analytics", label: "Analytics", icon: "↗" },
+  { id: "settings", label: "Settings", icon: "⚙" },
+];
+
+// ── Mock data ──────────────────────────────────────────────────────────────────
+
+const revData = [
+  { d: "Jan 5", r: 120, c: 45 }, { d: "Jan 10", r: 280, c: 89 }, { d: "Jan 15", r: 650, c: 130 },
+  { d: "Jan 20", r: 490, c: 108 }, { d: "Jan 25", r: 980, c: 220 }, { d: "Jan 30", r: 1240, c: 310 },
+  { d: "Feb 5", r: 1820, c: 410 }, { d: "Feb 10", r: 2100, c: 450 }, { d: "Feb 15", r: 1750, c: 380 },
+  { d: "Feb 20", r: 2480, c: 520 }, { d: "Feb 28", r: 3100, c: 640 },
+];
+
+const subData = [
+  { n: "r/SaaS", members: 98400, avg: 24, intent: 88, risk: 28, opp: 92, tol: "high" },
+  { n: "r/indiehackers", members: 45000, avg: 56, intent: 94, risk: 18, opp: 96, tol: "high" },
+  { n: "r/entrepreneur", members: 1200000, avg: 45, intent: 74, risk: 42, opp: 78, tol: "medium" },
+  { n: "r/startups", members: 840000, avg: 38, intent: 68, risk: 55, opp: 65, tol: "medium" },
+  { n: "r/smallbusiness", members: 310000, avg: 18, intent: 76, risk: 35, opp: 72, tol: "medium" },
+  { n: "r/webdev", members: 890000, avg: 29, intent: 52, risk: 72, opp: 48, tol: "low" },
+];
+
+const posts = [
+  { id: 1, sub: "r/SaaS", title: "How I grew to $10K MRR by focusing on one niche (no ads)", clicks: 142, rev: 480, status: "posted", ago: "2d", body: "Six months ago I was struggling with the same problem most of you are facing — getting in front of the right audience without burning cash on ads.\n\nI tried the usual playbook: Twitter, cold outreach, SEO. Nothing was moving fast enough. Then I started treating Reddit seriously.\n\nWhat I learned: Reddit isn't a broadcast channel. It's a conversation. Once I stopped posting \"check out my product\" and started genuinely contributing, things shifted dramatically.\n\nResult: 400+ signups in 3 days from r/SaaS alone.", tone: "Story" },
+  { id: 2, sub: "r/entrepreneur", title: "Tool I built to save 4 hours/week on customer research", clicks: 98, rev: 280, status: "posted", ago: "4d", body: "After spending way too much time manually monitoring forums for product mentions...", tone: "Educational" },
+  { id: 3, sub: "r/startups", title: "Looking for feedback on my landing page redesign", clicks: 64, rev: 160, status: "posted", ago: "6d", body: "I've been iterating on my landing page for weeks. Would love community input...", tone: "Story" },
+  { id: 4, sub: "r/indiehackers", title: "I built this after failing 3 times — here's what changed", clicks: 0, rev: 0, status: "draft", ago: null, body: "Draft post about my journey from failure to success...", tone: "Case Study" },
+  { id: 5, sub: "r/webdev", title: "Check out my new developer tool", clicks: 12, rev: 0, status: "removed", ago: "10d", body: "Shameless plug but I built this...", tone: "Direct" },
+];
+
+const pieData = [
+  { name: "r/SaaS", v: 1240, c: "#FF4500" }, { name: "r/entrepreneur", v: 780, c: "#4A9EFF" },
+  { name: "r/startups", v: 560, c: "#22D3A0" }, { name: "r/indiehackers", v: 320, c: "#F5A623" }, { name: "other", v: 200, c: "#3D4D5C" }
+];
+
+const fmt = (n) => n >= 1000000 ? `${(n / 1000000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : n;
+const fmtUSD = (n) => `$${n >= 1000 ? (n / 1000).toFixed(1) + "K" : n}`;
+
+// ── AUTH PAGE ─────────────────────────────────────────────────────────────────
+
+function AuthPage({ onAuth }) {
+  const [step, setStep] = useState("email");
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState(["", "", "", "", "", ""]);
+  const [loading, setLoading] = useState(false);
+  const [countdown, setCountdown] = useState(0);
+  const refs = useRef([]);
+
+  useEffect(() => {
+    if (countdown > 0) { const t = setTimeout(() => setCountdown(c => c - 1), 1000); return () => clearTimeout(t); }
+  }, [countdown]);
+
+  const sendCode = (e) => {
+    e.preventDefault();
+    if (!email) return;
+    setLoading(true);
+    setTimeout(() => { setLoading(false); setStep("code"); setCountdown(30); setTimeout(() => refs.current[0]?.focus(), 100); }, 1000);
+  };
+
+  const verify = () => {
+    setLoading(true);
+    setTimeout(() => { setLoading(false); setStep("success"); setTimeout(() => onAuth(email), 900); }, 1200);
+  };
+
+  const handleDigit = (i, val) => {
+    if (!/^\d*$/.test(val)) return;
+    const next = [...code];
+    if (val.length > 1) {
+      val.slice(0, 6 - i).split("").forEach((d, j) => { if (i + j < 6) next[i + j] = d; });
+      setCode(next);
+      const ni = Math.min(i + val.length, 5);
+      refs.current[ni]?.focus();
+    } else {
+      next[i] = val; setCode(next);
+      if (val && i < 5) refs.current[i + 1]?.focus();
     }
+  };
 
-    const activeUser = user || devModeUser;
-
-    if (!activeUser) {
-        return <AuthFlow onDevLogin={() => setDevModeUser({ email: 'founder@subramp.io', id: 'dev-001' })} />;
+  const handleKey = (i, e) => {
+    if (e.key === "Backspace" && !code[i] && i > 0) {
+      refs.current[i - 1]?.focus();
+      const n = [...code]; n[i - 1] = ""; setCode(n);
     }
+    if (e.key === "ArrowLeft" && i > 0) refs.current[i - 1]?.focus();
+    if (e.key === "ArrowRight" && i < 5) refs.current[i + 1]?.focus();
+  };
 
-    return <DashboardLayout user={activeUser} onLogout={() => {
-        if (devModeUser) setDevModeUser(null);
-        else db.auth.signOut();
-    }} />;
-}
+  useEffect(() => {
+    if (step === "code" && code.every(d => d) && !loading) verify();
+  }, [code, step]);
 
-// ----------------------------------------------------
-// A. Auth System (Reddit-style Login Modal)
-// ----------------------------------------------------
-function AuthFlow({ onDevLogin }: { onDevLogin: () => void }) {
-    const [email, setEmail] = useState('');
-    const [sentEmail, setSentEmail] = useState('');
-    const [code, setCode] = useState('');
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState('');
+  return (
+    <div style={{ minHeight: "100vh", background: COLORS.bg, display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden" }}>
+      {/* Background effects */}
+      <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: 600, height: 600, borderRadius: "50%", background: "radial-gradient(circle, rgba(255,69,0,0.07) 0%, transparent 70%)" }} />
+        <div style={{ position: "absolute", inset: 0, opacity: 0.015, backgroundImage: "linear-gradient(#7A8899 1px, transparent 1px), linear-gradient(90deg, #7A8899 1px, transparent 1px)", backgroundSize: "40px 40px" }} />
+      </div>
 
-    const handleSend = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setLoading(true); setError('');
-        try { await db.auth.sendMagicCode({ email }); setSentEmail(email); }
-        catch (err: any) { setError(err.message || 'Failed to send code'); }
-        setLoading(false);
-    };
-
-    const handleVerify = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setLoading(true); setError('');
-        try { await db.auth.signInWithMagicCode({ email: sentEmail, code }); }
-        catch (err: any) { setError(err.message || 'Verification failed'); }
-        setLoading(false);
-    };
-
-    return (
-        <div className="min-h-screen flex items-center justify-center bg-[#030303] relative p-4">
-            <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="z-10 w-full max-w-md">
-                <div className="bg-[#1A1A1B] border border-[#343536] rounded-[4px] shadow-xl p-8">
-                    <div className="flex flex-col items-center space-y-4 mb-8">
-                        <div className="w-12 h-12 rounded-full bg-[#FF4500] flex items-center justify-center text-white">
-                            <Crosshair size={24} strokeWidth={1.5} />
-                        </div>
-                        <div className="text-center">
-                            <h1 className="text-xl font-medium text-[#D7DADC]">Log in to Subramp</h1>
-                            <p className="text-sm text-[#818384] mt-1">By continuing, you are setting up a Reddit Growth Engine.</p>
-                        </div>
-                    </div>
-
-                    {error && <div className="p-3 bg-red-500/10 border border-red-500/20 text-red-500 rounded text-sm mb-4 text-center">{error}</div>}
-
-                    {!sentEmail ? (
-                        <form onSubmit={handleSend} className="space-y-4">
-                            <Input
-                                id="email" type="email" placeholder="Email"
-                                value={email} onChange={e => setEmail(e.target.value)} required
-                                className="reddit-input w-full h-12 text-base"
-                            />
-                            <button type="submit" className="reddit-btn-brand w-full h-12 text-base uppercase tracking-wide" disabled={loading}>
-                                {loading ? <Loader2 className="animate-spin w-4 h-4 mr-2" /> : null} Continue
-                            </button>
-                        </form>
-                    ) : (
-                        <form onSubmit={handleVerify} className="space-y-4 text-center">
-                            <p className="text-sm text-[#818384] mb-4">Code sent to <strong className="text-[#D7DADC]">{sentEmail}</strong></p>
-                            <Input
-                                type="text" placeholder="000000" maxLength={6}
-                                value={code} onChange={e => setCode(e.target.value)} required
-                                className="reddit-input text-center text-3xl tracking-[0.5em] font-mono h-16 w-full"
-                            />
-                            <button type="submit" className="reddit-btn-brand w-full h-12 text-base uppercase tracking-wide mt-2" disabled={loading || code.length < 6}>
-                                {loading ? <Loader2 className="animate-spin w-4 h-4 mr-2" /> : null} Verify OTP
-                            </button>
-                        </form>
-                    )}
-
-                    <div className="mt-8 pt-4 text-center">
-                        <button onClick={onDevLogin} className="text-xs text-[#818384] hover:text-[#D7DADC] font-bold">
-                            Run locally in Dev Mode
-                        </button>
-                    </div>
-                </div>
-            </motion.div>
+      <div style={{ position: "relative", zIndex: 10, width: "100%", maxWidth: 420, padding: "0 20px" }} className="fade-up">
+        {/* Brand */}
+        <div style={{ textAlign: "center", marginBottom: 32 }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 10, marginBottom: 20 }}>
+            <Logo size={32} /><span style={{ fontFamily: "'Syne',sans-serif", fontSize: 22, fontWeight: 700, color: COLORS.textPri }}>Subramp</span>
+          </div>
+          {step === "email" && <>
+            <div style={{ fontFamily: "'Syne',sans-serif", fontSize: 28, fontWeight: 700, color: COLORS.textPri, marginBottom: 6 }}>Welcome back</div>
+            <div style={{ color: COLORS.textSec, fontSize: 14 }}>Sign in to your Reddit revenue OS</div>
+          </>}
+          {step === "code" && <>
+            <div style={{ fontFamily: "'Syne',sans-serif", fontSize: 28, fontWeight: 700, color: COLORS.textPri, marginBottom: 6 }}>Check your inbox</div>
+            <div style={{ color: COLORS.textSec, fontSize: 14 }}>6-digit code sent to <span style={{ color: COLORS.brandGlow, fontWeight: 500 }}>{email}</span></div>
+          </>}
+          {step === "success" && <>
+            <div style={{ width: 48, height: 48, borderRadius: "50%", background: "rgba(34,211,160,0.1)", border: "1px solid rgba(34,211,160,0.2)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
+              <span style={{ color: COLORS.success, fontSize: 20 }}>✓</span>
+            </div>
+            <div style={{ fontFamily: "'Syne',sans-serif", fontSize: 28, fontWeight: 700, color: COLORS.textPri }}>You're in!</div>
+          </>}
         </div>
-    );
-}
 
-// ----------------------------------------------------
-// UI COMPONENTS: Reddit-Style Reusables
-// ----------------------------------------------------
-function RedditPost({
-    subreddit, author = "system", time = "Just now", title, body,
-    upvotes = "1.2k", comments = 0, isPinned = false, customBadge = null,
-    isDraft = false, onSave = null
-}: any) {
-    const [copied, setCopied] = useState(false);
+        <Card style={{ padding: 32, boxShadow: "0 24px 60px rgba(0,0,0,0.5), 0 0 40px rgba(255,69,0,0.04)" }}>
+          {step === "email" && (
+            <form onSubmit={sendCode}>
+              <div style={{ marginBottom: 20 }}>
+                <label style={{ display: "block", fontSize: 11, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 8 }}>Email address</label>
+                <Input value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" type="email" />
+              </div>
+              <Btn onClick={sendCode} disabled={!email || loading} style={{ width: "100%", justifyContent: "center" }}>
+                {loading ? <><span className="spin" style={{ width: 14, height: 14, border: "2px solid rgba(255,255,255,0.3)", borderTopColor: "white", borderRadius: "50%", display: "inline-block" }} /> Sending...</> : <>Continue with Email →</>}
+              </Btn>
+              <p style={{ textAlign: "center", fontSize: 12, color: COLORS.textMut, marginTop: 16 }}>No password needed — we'll verify with a code</p>
+            </form>
+          )}
 
-    const handleCopy = (e: React.MouseEvent) => {
-        e.stopPropagation();
-        if (!body && !title) return;
-        navigator.clipboard.writeText(`${title}\n\n${body}`);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-    };
-
-    return (
-        <div className="reddit-card flex mb-3 group cursor-pointer">
-            {/* Voting Sidebar */}
-            <div className="w-10 bg-[#1A1A1B] p-2 flex flex-col items-center shrink-0 border-r border-[#343536] group-hover:bg-[#272729]/50 transition-colors">
-                <ArrowUp className="w-6 h-6 p-0.5 text-[#818384] hover:bg-[#272729] hover:text-[#FF4500] rounded hover:shadow-[0_0_10px_rgba(255,69,0,0.2)] transition-colors" strokeWidth={1.5} />
-                <span className="text-xs font-bold my-1 text-[#D7DADC]">{upvotes}</span>
-                <ArrowDown className="w-6 h-6 p-0.5 text-[#818384] hover:bg-[#272729] hover:text-[#7193FF] rounded transition-colors" strokeWidth={1.5} />
-            </div>
-
-            {/* Content Area */}
-            <div className="p-2 pt-1 flex-1 min-w-0">
-                <div className="text-xs text-[#818384] flex items-center gap-1.5 mb-1.5 flex-wrap relative">
-                    {customBadge || <div className="w-4 h-4 rounded-full bg-[#FF4500] shrink-0" />}
-                    <span className="font-bold text-[#D7DADC] hover:underline">r/{subreddit}</span>
-                    <span className="text-[10px]">•</span>
-                    <span>Posted by u/{author}</span>
-                    <span className="hover:underline">{time}</span>
-                    {isPinned && <Badge variant="outline" className="text-[10px] px-1 py-0 border-[#343536] text-[#818384] ml-auto"><Zap size={10} className="mr-1 text-[#FF4500]" /> OPPORTUNITY</Badge>}
-
-                    {isDraft && (
-                        <div className="ml-auto flex items-center gap-2">
-                            {onSave && (
-                                <button onClick={(e) => { e.stopPropagation(); onSave(); }} className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded transition-colors bg-[#272729] text-[#D7DADC] hover:bg-[#343536]">
-                                    <Bookmark size={12} /> SAVE
-                                </button>
-                            )}
-                            <button onClick={handleCopy} className={`flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded transition-colors ${copied ? 'bg-green-500/20 text-green-400' : 'bg-[#272729] text-[#D7DADC] hover:bg-[#343536]'}`}>
-                                {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? 'COPIED' : 'COPY'}
-                            </button>
-                        </div>
-                    )}
-                </div>
-
-                <h3 className="text-lg font-medium text-[#D7DADC] mb-1.5 leading-snug pr-4">{title}</h3>
-
-                {body && (
-                    <div className="text-sm text-[#D7DADC] mb-2 font-light leading-relaxed max-h-[250px] overflow-hidden relative">
-                        {body}
-                        <div className="absolute bottom-0 w-full h-12 bg-gradient-to-t from-[#1A1A1B] to-transparent" />
-                    </div>
-                )}
-
-                <div className="flex items-center gap-1 mt-1 text-[#818384] text-xs font-bold">
-                    <div className="flex items-center gap-1.5 hover:bg-[#272729] p-1.5 rounded-[4px]">
-                        <MessageSquare className="w-4 h-4" strokeWidth={1.5} /> {comments} Comments
-                    </div>
-                    <div className="flex items-center gap-1.5 hover:bg-[#272729] p-1.5 rounded-[4px]">
-                        <Share className="w-4 h-4" strokeWidth={1.5} /> Share
-                    </div>
-                    <div className="flex items-center gap-1.5 hover:bg-[#272729] p-1.5 rounded-[4px]">
-                        <MoreHorizontal className="w-4 h-4" strokeWidth={1.5} />
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-}
-
-// ----------------------------------------------------
-// Dashboard Layout (Reddit Top Nav + Left Sidebar)
-// ----------------------------------------------------
-function DashboardLayout({ user, onLogout }: { user: any, onLogout: () => void }) {
-    const [activeTab, setActiveTab] = useState<'dashboard' | 'discover' | 'radar' | 'campaigns' | 'comments' | 'history' | 'warmup' | 'analytics' | 'settings'>('dashboard');
-    const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-
-    const navFeeds = [
-        { id: 'dashboard', label: 'Command Center', icon: Activity },
-        { id: 'discover', label: 'Niche Discovery', icon: Crosshair },
-        { id: 'radar', label: 'Competitor Radar', icon: Radio },
-    ];
-
-    const navTools = [
-        { id: 'campaigns', label: 'Campaign Builder', icon: Plus },
-        { id: 'comments', label: 'Comment Engine', icon: MessageCircle },
-        { id: 'history', label: 'Saved Content', icon: Archive },
-        { id: 'warmup', label: 'Account Warm-Up', icon: ShieldCheck },
-    ];
-
-    const navAdmin = [
-        { id: 'analytics', label: 'Revenue Analytics', icon: BarChart2 },
-        { id: 'settings', label: 'Company Profile', icon: Building2 },
-    ];
-
-    return (
-        <div className="flex flex-col h-screen bg-[#030303] overflow-hidden">
-            {/* Top Navbar */}
-            <header className="h-[48px] border-b border-[#343536] bg-[#1A1A1B] flex items-center justify-between px-4 sticky top-0 z-50 shrink-0">
-                <div className="flex items-center gap-3 w-64 shrink-0">
-                    <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="text-[#D7DADC] hover:bg-[#272729] p-1.5 rounded hidden lg:block transition-colors">
-                        <Menu className="w-5 h-5" strokeWidth={1.5} />
-                    </button>
-                    <div className="w-8 h-8 rounded-full bg-[#FF4500] flex items-center justify-center">
-                        <Crosshair className="text-white w-5 h-5" strokeWidth={1.5} />
-                    </div>
-                    <span className="font-bold text-lg hidden md:block text-[#D7DADC]">Subramp</span>
-                </div>
-
-                <div className="hidden md:flex flex-1 max-w-[600px] mx-4 relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#818384] w-5 h-5" />
-                    <input
-                        type="text"
-                        placeholder="Search Subramp tools or insights..."
-                        className="w-full h-9 bg-[#272729] hover:bg-[#272729]/80 focus:bg-[#1A1A1B] border border-transparent focus:border-[#D7DADC] rounded-full pl-10 pr-4 text-sm text-[#D7DADC] outline-none transition-colors"
-                    />
-                </div>
-
-                <div className="flex items-center gap-2 md:gap-4 justify-end w-auto md:w-64 shrink-0">
-                    <button className="text-[#818384] hover:bg-[#272729] p-1.5 rounded">
-                        <Bell className="w-5 h-5" />
-                    </button>
-                    <button onClick={onLogout} className="flex items-center gap-2 hover:bg-[#272729] p-1 border border-transparent hover:border-[#343536] rounded transition-all">
-                        <div className="w-6 h-6 bg-[#272729] rounded flex items-center justify-center text-xs text-[#818384]">U</div>
-                        <div className="hidden lg:flex flex-col items-start leading-none mr-1">
-                            <span className="text-xs text-[#D7DADC] font-bold">{user.email.split('@')[0]}</span>
-                            <span className="text-[10px] text-[#818384] flex items-center gap-1"><Zap size={8} className="text-[#FF4500]" /> Pro</span>
-                        </div>
-                    </button>
-                </div>
-            </header>
-
-            <div className="flex flex-1 overflow-hidden">
-                {/* Left Drawer Sidebar */}
-                <motion.aside
-                    initial={{ width: 272 }}
-                    animate={{ width: isSidebarOpen ? 272 : 64 }}
-                    transition={{ duration: 0.2, ease: "easeInOut" }}
-                    className="border-r border-[#343536] bg-[#1A1A1B] flex-col overflow-y-auto hidden lg:flex py-3 px-2 hover:overflow-y-scroll custom-scrollbar shrink-0 whitespace-nowrap"
-                >
-                    <div className="mb-6">
-                        {isSidebarOpen && <span className="text-[10px] font-bold text-[#818384] uppercase tracking-wider px-4 mb-2 block">Feeds</span>}
-                        <div className="space-y-0.5">
-                            {navFeeds.map(item => (
-                                <button key={item.id} onClick={() => setActiveTab(item.id as any)} title={item.label} className={`w-full flex items-center ${isSidebarOpen ? 'justify-start px-4' : 'justify-center px-0'} py-2 rounded-[4px] text-sm transition-colors ${activeTab === item.id ? 'bg-[#272729] text-[#D7DADC] font-medium' : 'text-[#D7DADC] hover:bg-[#272729]'}`}>
-                                    <item.icon size={20} className="shrink-0" strokeWidth={1.5} />
-                                    {isSidebarOpen && <span className="ml-3 truncate font-medium">{item.label}</span>}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="mb-6">
-                        {isSidebarOpen && <span className="text-[10px] font-bold text-[#818384] uppercase tracking-wider px-4 mb-2 block">Action Tools</span>}
-                        <div className="space-y-0.5">
-                            {navTools.map(item => (
-                                <button key={item.id} onClick={() => setActiveTab(item.id as any)} title={item.label} className={`w-full flex items-center ${isSidebarOpen ? 'justify-start px-4' : 'justify-center px-0'} py-2 rounded-[4px] text-sm transition-colors ${activeTab === item.id ? 'bg-[#272729] text-[#D7DADC] font-medium' : 'text-[#D7DADC] hover:bg-[#272729]'}`}>
-                                    <item.icon size={20} className="shrink-0" strokeWidth={1.5} />
-                                    {isSidebarOpen && <span className="ml-3 truncate font-medium">{item.label}</span>}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="mb-6">
-                        {isSidebarOpen && <span className="text-[10px] font-bold text-[#818384] uppercase tracking-wider px-4 mb-2 block">System</span>}
-                        <div className="space-y-0.5">
-                            {navAdmin.map(item => (
-                                <button key={item.id} onClick={() => setActiveTab(item.id as any)} title={item.label} className={`w-full flex items-center ${isSidebarOpen ? 'justify-start px-4' : 'justify-center px-0'} py-2 rounded-[4px] text-sm transition-colors ${activeTab === item.id ? 'bg-[#272729] text-[#D7DADC] font-medium' : 'text-[#D7DADC] hover:bg-[#272729]'}`}>
-                                    <item.icon size={20} className="shrink-0" strokeWidth={1.5} />
-                                    {isSidebarOpen && <span className="ml-3 truncate font-medium">{item.label}</span>}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                </motion.aside>
-
-                {/* Main Content Area */}
-                <main className="flex-1 overflow-y-auto w-full pt-4 md:pt-6 px-0 md:px-6 flex justify-center custom-scrollbar">
-                    <div className="w-full max-w-[640px] pb-32">
-                        <AnimatePresence mode="wait">
-                            <motion.div key={activeTab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98 }} transition={{ duration: 0.1 }}>
-                                {activeTab === 'dashboard' && <CommandCenter />}
-                                {activeTab === 'discover' && <DiscoveryEngine />}
-                                {activeTab === 'radar' && <CompetitorRadar />}
-                                {activeTab === 'campaigns' && <CampaignBuilder user={user} />}
-                                {activeTab === 'comments' && <CommentEngine />}
-                                {activeTab === 'history' && <SavedContent user={user} />}
-                                {activeTab === 'warmup' && <AccountWarmup />}
-                                {activeTab === 'analytics' && <RevenueAnalytics user={user} />}
-                                {activeTab === 'settings' && <CompanySettings user={user} />}
-                            </motion.div>
-                        </AnimatePresence>
-                    </div>
-                </main>
-            </div>
-        </div>
-    );
-}
-
-// ----------------------------------------------------
-// 1. Command Center / Opportunity Feed
-// ----------------------------------------------------
-function CommandCenter() {
-    return (
-        <div className="space-y-4">
-            {/* Create Post Banner mock */}
-            <div className="reddit-card p-2 flex items-center gap-2 md:gap-4 mb-4">
-                <div className="w-10 h-10 rounded-full bg-[#272729] flex items-center justify-center shrink-0">U</div>
-                <input type="text" placeholder="Generate a new campaign strategy..." className="reddit-input flex-1 h-10 rounded-full" />
-                <button className="text-[#818384] hover:bg-[#272729] p-2 rounded hidden sm:block"><ImageIcon size={20} /></button>
-                <button className="text-[#818384] hover:bg-[#272729] p-2 rounded hidden sm:block"><LinkIcon size={20} /></button>
-            </div>
-
-            <div className="flex items-center gap-4 mb-4 border-b border-[#343536] pb-2">
-                <button className="flex items-center gap-1 text-[#D7DADC] font-bold"><Zap size={18} className="text-[#FF4500]" /> Live Signal Feed</button>
-                <button className="flex items-center gap-1 text-[#818384] font-medium hover:text-[#D7DADC]"><Activity size={18} /> Shadowban Status</button>
-            </div>
-
-            {/* Posts */}
-            <RedditPost
-                subreddit="SaaS" author="founder_99" time="12m ago" isPinned={true}
-                title="Looking for a tool to automate Reddit marketing without getting banned?"
-                body="I've been trying to get traction for my startup on Reddit, but every time I post a link to my landing page, I get removed by AutoMod or downvoted to oblivion. Is there any dashboard that actually tells you the intent of a subreddit before posting?"
-                comments={14} upvotes="42"
-            />
-
-            <RedditPost
-                subreddit="EntrepreneurRideAlong" author="builder_acc" time="1h ago"
-                title="Anyone else struggling to attribute traffic from social?"
-                body="I just had a $1.2k stripe notification but zero idea where it came from. GA4 says 'Direct'. Anyone use UTM trackers successfully on Reddit?"
-                comments={32} upvotes="156"
-            />
-
-            <RedditPost
-                subreddit="macapps" author="apple_guy" time="3h ago" customBadge={<Radio className="w-4 h-4 text-red-500" />}
-                title="Alternatives to standard analytics dashboards? Initech Social just crashed again on latest macOS."
-                body="Honestly losing my mind. Tracked competitor Initech is down. Need recommendations fast."
-                comments={89} upvotes="3.2k"
-            />
-        </div>
-    );
-}
-
-// ----------------------------------------------------
-// 2. Niche Discovery Engine
-// ----------------------------------------------------
-function DiscoveryEngine() {
-    const [product, setProduct] = useState('');
-    const [searching, setSearching] = useState(false);
-    const [results, setResults] = useState<any[]>([]);
-
-    const handleSearch = async (e: React.FormEvent) => {
-        e.preventDefault(); setSearching(true);
-        try {
-            const res = await fetch('/api/generate', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ mode: 'discover', product })
-            });
-            const data = await res.json();
-            if (data.error) throw new Error(data.error);
-            setResults(Array.isArray(data) ? data : [data]);
-        } catch (err) {
-            console.error(err);
-            alert("Failed to fetch discovery data from Claude.");
-        } finally {
-            setSearching(false);
-        }
-    }
-
-    return (
-        <div className="space-y-6">
-            <div className="reddit-card p-4">
-                <h2 className="text-lg font-medium text-[#D7DADC] mb-1">Niche Discovery Engine</h2>
-                <p className="text-xs text-[#818384] mb-4">Find subreddits with active buyers, not just lurkers. Stop sorting by member count.</p>
-                <form onSubmit={handleSearch} className="flex gap-2">
-                    <Input placeholder="Describe your ICP to analyze buyer intent..." value={product} onChange={e => setProduct(e.target.value)} required className="reddit-input flex-1 h-10" />
-                    <button type="submit" disabled={searching} className="reddit-btn-brand h-10 w-24">
-                        {searching ? <Loader2 className="animate-spin" size={16} /> : 'Analyze'}
-                    </button>
-                </form>
-            </div>
-
-            {results.map((r, i) => (
-                <div key={i} className="reddit-card p-4 flex flex-col gap-3">
-                    <div className="flex justify-between items-start">
-                        <div>
-                            <div className="text-lg font-medium text-[#D7DADC] hover:underline cursor-pointer">r/{r.name}</div>
-                            <div className="text-xs text-[#818384]">{r.members} Members • Culture: {r.culture}</div>
-                        </div>
-                        <Badge variant="outline" className={`border-[#343536] ${r.risk === 'Low' ? 'text-green-400' : 'text-[#818384]'}`}>{r.risk} Risk</Badge>
-                    </div>
-
-                    <div className="flex flex-col gap-1 w-full bg-[#030303] border border-[#343536] rounded p-3">
-                        <div className="flex justify-between text-xs font-bold font-mono">
-                            <span className="text-[#818384]">Commercial Intent Score</span>
-                            <span className="text-[#D7DADC]">{r.intent}/100</span>
-                        </div>
-                        <div className="w-full h-1.5 bg-[#272729] rounded-full overflow-hidden mt-1">
-                            <div className="h-full bg-[#FF4500]" style={{ width: `${r.intent}%` }} />
-                        </div>
-                    </div>
-                </div>
-            ))}
-        </div>
-    );
-}
-
-// ----------------------------------------------------
-// 3. Campaign Builder
-// ----------------------------------------------------
-function CampaignBuilder({ user }: { user: any }) {
-    const [niche, setNiche] = useState('');
-    const [desc, setDesc] = useState('');
-    const [url, setUrl] = useState('');
-    const [persona, setPersona] = useState('Indie Hackers');
-    const [generating, setGenerating] = useState(false);
-    const [variants, setVariants] = useState<any[]>([]);
-
-    const { data: settingsData } = db.useQuery({ settings: { $: { where: { user_id: user?.id } } } });
-    const profile = settingsData?.settings?.[0] || { pitch: "", backstory: "", company_name: "My App" };
-
-    const handleGen = async () => {
-        if (!niche || !desc) return alert("Please fill out Niche and Context");
-        setGenerating(true); setVariants([]);
-        try {
-            const res = await fetch('/api/generate', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ mode: 'campaign', niche, desc, url, persona, profile })
-            });
-            const data = await res.json();
-            if (data.error) throw new Error(data.error);
-            setVariants(data);
-        } catch (err) {
-            console.error(err);
-            alert("Failed to generate campaign variants.");
-        } finally {
-            setGenerating(false);
-        }
-    };
-
-    const handleSavePost = (v: any) => {
-        db.transact([
-            db.tx.posts[id()].update({
-                user_id: user?.id,
-                campaign_id: id(),
-                subreddit: niche || 'system',
-                title: v.title,
-                body: v.body,
-                utm_link: url,
-                posted_at: Date.now()
-            })
-        ]);
-        alert("Saved to Content History");
-    };
-
-    return (
-        <div className="space-y-6">
-            <div className="reddit-card p-4">
-                <h2 className="text-lg font-medium text-[#D7DADC] mb-1">Campaign Builder</h2>
-                <p className="text-xs text-[#818384] mb-4">Draft compliant posts using Subramp AI logic.</p>
-
-                <div className="space-y-4">
-                    <div className="space-y-1">
-                        <Label className="text-[#D7DADC]">Target Subreddit</Label>
-                        <Input placeholder="r/SaaS" className="reddit-input" value={niche} onChange={e => setNiche(e.target.value)} />
-                    </div>
-                    <div className="space-y-1">
-                        <Label className="text-[#D7DADC]">Strategy Context</Label>
-                        <textarea className="flex min-h-[100px] w-full reddit-input" placeholder="Draft a story about..." value={desc} onChange={e => setDesc(e.target.value)} />
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-1">
-                            <Label className="text-[#D7DADC]">Persona</Label>
-                            <Input placeholder="e.g. Developer" className="reddit-input" value={persona} onChange={e => setPersona(e.target.value)} />
-                        </div>
-                        <div className="space-y-1">
-                            <Label className="text-[#D7DADC]">Target URL</Label>
-                            <Input placeholder="subramp.io" className="reddit-input" value={url} onChange={e => setUrl(e.target.value)} />
-                        </div>
-                    </div>
-
-                    <div className="p-3 bg-red-500/10 border border-red-500/20 rounded flex items-start gap-2">
-                        <ShieldCheck className="text-green-500 shrink-0 mt-0.5" size={16} />
-                        <p className="text-xs text-[#D7DADC]">Link Risk Assessment: <span className="font-bold">LOW</span>. URL validation mock passed.</p>
-                    </div>
-
-                    <div className="flex justify-end gap-2 pt-2">
-                        <button onClick={handleGen} disabled={generating} className="reddit-btn-brand w-full md:w-auto">
-                            {generating ? <Loader2 className="animate-spin mr-2" size={16} /> : <Zap size={16} className="mr-1" />}
-                            {generating ? "Drafting..." : "Generate Post Variations"}
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            {generating && (
-                <div className="flex justify-center p-8">
-                    <Loader2 className="animate-spin text-[#FF4500]" size={32} />
-                </div>
-            )}
-
-            {variants.map((v, i) => (
-                <RedditPost
-                    key={i}
-                    subreddit={niche || 'system'} author="subramp_ai" time="Draft" title={`Variation ${i + 1}: ${v.title}`}
-                    body={v.body}
-                    upvotes="0" comments="-"
-                    isDraft={true}
-                    onSave={() => handleSavePost(v)}
-                    customBadge={<Badge variant="outline" className="text-[10px] bg-[#1A1A1B] text-[#D7DADC] border-[#343536]">{v.type}</Badge>}
-                />
-            ))}
-        </div>
-    )
-}
-
-// ----------------------------------------------------
-// 4. Comment Strategy Engine
-// ----------------------------------------------------
-function CommentEngine() {
-    const [threadUrl, setThreadUrl] = useState('');
-    const [analyzing, setAnalyzing] = useState(false);
-    const [hooks, setHooks] = useState<any[]>([]);
-
-    const handleAnalyze = async () => {
-        if (!threadUrl) return;
-        setAnalyzing(true); setHooks([]);
-        try {
-            const res = await fetch('/api/generate', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ mode: 'comment', threadUrl })
-            });
-            const data = await res.json();
-            if (data.error) throw new Error(data.error);
-            setHooks(data);
-        } catch (err) {
-            console.error(err);
-            alert("Failed to analyze thread.");
-        } finally {
-            setAnalyzing(false);
-        }
-    };
-
-    return (
-        <div className="space-y-6">
-            <div className="reddit-card p-4">
-                <h2 className="text-lg font-medium text-[#D7DADC] mb-1">Comment Engine</h2>
-                <p className="text-xs text-[#818384] mb-4">Inject context-aware soft mentions into active threads.</p>
-                <div className="flex flex-col md:flex-row gap-2">
-                    <Input placeholder="Paste reddit.com comment thread URL..." className="reddit-input flex-1" value={threadUrl} onChange={e => setThreadUrl(e.target.value)} />
-                    <button onClick={handleAnalyze} disabled={analyzing} className="reddit-btn-secondary">
-                        {analyzing ? <Loader2 className="animate-spin w-4 h-4 mr-2" /> : null} Analyze Thread
-                    </button>
-                </div>
-            </div>
-
-            {analyzing && (
-                <div className="flex justify-center p-8">
-                    <Loader2 className="animate-spin text-[#FF4500]" size={32} />
-                </div>
-            )}
-
-            {hooks.length > 0 && (
-                <div className="space-y-3">
-                    <div className="text-xs text-[#818384] font-bold uppercase tracking-wider ml-1">Generated Hooks</div>
-                    {hooks.map((h, i) => (
-                        <CommentDraft key={i} h={h} />
-                    ))}
-                </div>
-            )}
-        </div>
-    )
-}
-
-function CommentDraft({ h }: { h: any }) {
-    const [copied, setCopied] = useState(false);
-
-    const handleCopy = () => {
-        navigator.clipboard.writeText(h.text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-    };
-
-    return (
-        <div className={`reddit-card p-3 border-l-4 ${h.risk.includes('High') ? 'border-l-red-500' : 'border-l-green-500'}`}>
-            <div className="flex justify-between items-center mb-2">
-                <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-[#D7DADC]">{h.type}</span>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${h.risk.includes('High') ? 'text-red-500 bg-red-500/10' : 'text-green-500 bg-green-500/10'}`}>
-                        {h.risk}
-                    </span>
-                </div>
-                <button onClick={handleCopy} className={`flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded transition-colors ${copied ? 'bg-green-500/20 text-green-400' : 'bg-[#272729] text-[#D7DADC] hover:bg-[#343536]'}`}>
-                    {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? 'COPIED' : 'COPY'}
+          {step === "code" && (
+            <div>
+              <div style={{ display: "flex", gap: 10, justifyContent: "center", marginBottom: 24 }}>
+                {code.map((d, i) => (
+                  <input key={i} ref={el => refs.current[i] = el} value={d} onChange={e => handleDigit(i, e.target.value)} onKeyDown={e => handleKey(i, e)}
+                    inputMode="numeric" maxLength={6}
+                    style={{
+                      width: 44, height: 56, textAlign: "center", fontFamily: "'JetBrains Mono',monospace", fontSize: 22, fontWeight: 600,
+                      background: "#080A0F", border: `2px solid ${d ? COLORS.brand : COLORS.border}`, borderRadius: 10, color: COLORS.textPri,
+                      outline: "none", boxShadow: d ? "0 0 0 3px rgba(255,69,0,0.12)" : "none", transition: "all 0.15s"
+                    }} />
+                ))}
+              </div>
+              <Btn onClick={verify} disabled={code.some(d => !d) || loading} style={{ width: "100%", justifyContent: "center" }}>
+                {loading ? <><span className="spin" style={{ width: 14, height: 14, border: "2px solid rgba(255,255,255,0.3)", borderTopColor: "white", borderRadius: "50%", display: "inline-block" }} /> Verifying...</> : "Verify Code"}
+              </Btn>
+              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 20, paddingTop: 20, borderTop: `1px solid ${COLORS.border}` }}>
+                <button onClick={() => setStep("email")} style={{ background: "none", border: "none", color: COLORS.textSec, fontSize: 12, cursor: "pointer" }}>← Change email</button>
+                <button onClick={() => setCountdown(30)} disabled={countdown > 0} style={{ background: "none", border: "none", color: countdown > 0 ? COLORS.textMut : COLORS.brand, fontSize: 12, cursor: countdown > 0 ? "default" : "pointer", fontWeight: 500 }}>
+                  {countdown > 0 ? `Resend in ${countdown}s` : "Resend code"}
                 </button>
+              </div>
             </div>
-            <p className="text-sm text-[#D7DADC]">{h.text}</p>
-        </div>
-    );
+          )}
+
+          {step === "success" && (
+            <div style={{ textAlign: "center", padding: "8px 0" }}>
+              <div style={{ display: "flex", justifyContent: "center", gap: 6, marginBottom: 12 }}>
+                {[0, 1, 2].map(i => <div key={i} style={{ width: 8, height: 8, borderRadius: "50%", background: COLORS.brand, animation: `bounce 0.8s ${i * 0.15}s ease-in-out infinite` }} />)}
+              </div>
+              <p style={{ color: COLORS.textSec, fontSize: 14 }}>Loading your dashboard...</p>
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
 }
 
-// ----------------------------------------------------
-// 5. Saved Content (History)
-// ----------------------------------------------------
-function SavedContent({ user }: { user: any }) {
-    const { isLoading, error, data } = db.useQuery({
-        posts: { $: { where: { user_id: user?.id } } },
-        revenue: { $: { where: { user_id: user?.id } } }
-    });
+// ── SIDEBAR ───────────────────────────────────────────────────────────────────
 
-    if (isLoading) return <div className="flex justify-center p-8"><Loader2 className="animate-spin text-[#FF4500]" size={32} /></div>;
-    if (error) return <div className="p-4 text-red-500">Error loading saved drafts.</div>;
+function Sidebar({ active, setPage, user, onSignOut }) {
+  return (
+    <aside style={{ width: 220, flexShrink: 0, display: "flex", flexDirection: "column", borderRight: `1px solid ${COLORS.border}`, background: "#080A0F", height: "100vh", position: "sticky", top: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "16px 16px", borderBottom: `1px solid ${COLORS.border}` }}>
+        <Logo size={26} />
+        <span style={{ fontFamily: "'Syne',sans-serif", fontWeight: 700, fontSize: 15, color: COLORS.textPri }}>Subramp</span>
+        <span style={{ marginLeft: "auto", fontSize: 10, fontWeight: 600, padding: "2px 6px", borderRadius: 20, background: COLORS.brandMuted, color: COLORS.brandGlow, border: `1px solid rgba(255,69,0,0.2)` }}>β</span>
+      </div>
 
-    const posts = data?.posts || [];
-    const revenueData = data?.revenue || [];
-
-    return (
-        <div className="space-y-6">
-            <div className="reddit-card p-4">
-                <h2 className="text-lg font-medium text-[#D7DADC] mb-1">Content History</h2>
-                <p className="text-xs text-[#818384] mb-4">Review saved AI drafts and post variants over time.</p>
-                {posts.length === 0 && <p className="text-[#818384] text-sm">No drafts saved yet. Build an AI campaign first.</p>}
+      <nav style={{ flex: 1, padding: "12px 10px", overflowY: "auto" }}>
+        {NAV.map(item => {
+          const isActive = active === item.id;
+          return (
+            <div key={item.id} onClick={() => setPage(item.id)}
+              style={{
+                display: "flex", alignItems: "center", gap: 10, padding: "9px 11px", borderRadius: 8, marginBottom: 2,
+                background: isActive ? "rgba(255,69,0,0.1)" : "transparent",
+                color: isActive ? COLORS.brandGlow : COLORS.textSec,
+                border: isActive ? "1px solid rgba(255,69,0,0.18)" : "1px solid transparent",
+                cursor: "pointer", fontSize: 13.5, fontWeight: isActive ? 500 : 400, transition: "all 0.15s"
+              }}
+              onMouseEnter={e => { if (!isActive) { e.currentTarget.style.background = "rgba(255,255,255,0.03)"; e.currentTarget.style.color = COLORS.textPri; } }}
+              onMouseLeave={e => { if (!isActive) { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = COLORS.textSec; } }}>
+              <span style={{ fontSize: 13, opacity: 0.8 }}>{item.icon}</span>{item.label}
             </div>
+          );
+        })}
 
-            {posts.slice().reverse().map((p) => {
-                // Deeper Tracking: Calculate revenue tied directly to this post ID
-                const postRevenue = revenueData
-                    .filter(r => r.post_id === p.id)
-                    .reduce((sum, r) => sum + r.amount, 0);
-
-                const revFmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(postRevenue);
-
-                return (
-                    <div key={p.id} className="relative">
-                        <RedditPost
-                            subreddit={p.subreddit} author={user.email.split('@')[0]} time={new Date(p.posted_at).toLocaleDateString()}
-                            title={p.title}
-                            body={p.body}
-                            upvotes="0" comments="-"
-                            isDraft={true}
-                        />
-                        {postRevenue > 0 && (
-                            <div className="absolute top-4 right-4 flex items-center gap-1 bg-green-500/10 text-green-500 px-2 py-1 flex items-center rounded-sm border border-green-500/20 text-xs font-bold shadow-[0_0_10px_rgba(34,197,94,0.1)]">
-                                <TrendingUp size={12} strokeWidth={2} />
-                                {revFmt} Attributed
-                            </div>
-                        )}
-                    </div>
-                )
-            })}
+        <div style={{ borderTop: `1px solid ${COLORS.border}`, margin: "12px 0" }} />
+        <div style={{ background: COLORS.bgOv, border: `1px solid ${COLORS.border}`, borderRadius: 10, padding: 12 }}>
+          <p style={{ fontSize: 10, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 4 }}>Today's Revenue</p>
+          <p style={{ fontFamily: "'Syne',sans-serif", fontSize: 20, fontWeight: 700, color: COLORS.success }}>$0</p>
+          <p style={{ fontSize: 11, color: COLORS.textMut, marginTop: 4 }}>Start a campaign →</p>
         </div>
-    );
+      </nav>
+
+      <div style={{ padding: "10px 10px", borderTop: `1px solid ${COLORS.border}` }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 8, cursor: "pointer" }}
+          onMouseEnter={e => e.currentTarget.style.background = "rgba(255,255,255,0.03)"}
+          onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+          <div style={{ width: 28, height: 28, borderRadius: "50%", background: "linear-gradient(135deg, #FF4500, #FF6934)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700, color: "white", flexShrink: 0 }}>
+            {user[0].toUpperCase()}
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <p style={{ fontSize: 12, fontWeight: 500, color: COLORS.textPri, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{user}</p>
+          </div>
+          <button onClick={onSignOut} style={{ background: "none", border: "none", color: COLORS.textMut, cursor: "pointer", fontSize: 14, padding: 2 }}
+            onMouseEnter={e => e.currentTarget.style.color = COLORS.danger} onMouseLeave={e => e.currentTarget.style.color = COLORS.textMut}>⇥</button>
+        </div>
+      </div>
+    </aside>
+  );
 }
 
-// ----------------------------------------------------
-// Remaining Views (Simplified for Demo Structure)
-// ----------------------------------------------------
-function AccountWarmup() {
-    return (
-        <div className="space-y-6">
-            <div className="reddit-card p-4">
-                <div className="flex items-center justify-between mb-2">
-                    <h2 className="text-lg font-medium text-[#D7DADC]">Authority Warm-Up Plan</h2>
-                    <Badge variant="outline" className="border-green-500/30 text-green-400 bg-green-500/10">ON TRACK</Badge>
-                </div>
-                <p className="text-xs text-[#818384] mb-4">You need 1,000 comment karma before AutoMod drops restrictions in r/Entrepreneur.</p>
+// ── DASHBOARD PAGE ─────────────────────────────────────────────────────────────
 
-                <div className="bg-[#030303] border border-[#343536] rounded p-3 mb-2">
-                    <div className="flex justify-between text-xs font-bold font-mono mb-2">
-                        <span className="text-[#818384]">Current Karma: 240 / 1000</span>
-                        <span className="text-[#D7DADC]">24%</span>
-                    </div>
-                    <div className="w-full h-2 bg-[#272729] rounded-full overflow-hidden">
-                        <div className="h-full bg-[#FF4500]" style={{ width: '24%' }} />
-                    </div>
-                </div>
-            </div>
+function DashboardPage() {
+  const stats = [
+    { label: "Total Revenue", value: "$3,100", delta: "+34%", color: COLORS.success },
+    { label: "Total Clicks", value: "1.6K", delta: "+28%", color: COLORS.info },
+    { label: "Active Posts", value: "12", delta: "+3", color: COLORS.brand },
+    { label: "Conversion Rate", value: "4.2%", delta: "+0.8%", color: COLORS.warning },
+  ];
+  const CustomTip = ({ active, payload, label }) => {
+    if (!active || !payload?.length) return null;
+    return <div style={{ background: COLORS.bgEl, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: "8px 12px" }}>
+      <p style={{ fontSize: 11, color: COLORS.textMut, marginBottom: 4 }}>{label}</p>
+      {payload.map((p, i) => <p key={i} style={{ fontSize: 12, fontWeight: 600, color: p.color }}>{p.name === "r" ? fmtUSD(p.value) : `${p.value} clicks`}</p>)}
+    </div>;
+  };
 
-            <div className="space-y-3">
-                <h3 className="text-xs text-[#818384] font-bold uppercase tracking-wider ml-1 mt-6">Today's Safety Tasks</h3>
-                <div className="reddit-card p-3 flex gap-3 items-center group cursor-pointer hover:border-[#D7DADC] transition-colors">
-                    <div className="w-5 h-5 rounded-full border-2 border-[#818384] group-hover:border-[#FF4500] flex-shrink-0" />
-                    <div>
-                        <div className="text-sm font-bold text-[#D7DADC]">Leave 5 helpful comments in r/webdev</div>
-                        <div className="text-xs text-[#818384]">Do not drop links. Reply to highly upvoted technical questions.</div>
-                    </div>
-                </div>
-                <div className="reddit-card p-3 flex gap-3 items-center group cursor-pointer hover:border-[#D7DADC] transition-colors">
-                    <div className="w-5 h-5 rounded-full border-2 border-[#818384] group-hover:border-[#FF4500] flex-shrink-0" />
-                    <div>
-                        <div className="text-sm font-bold text-[#D7DADC]">Upvote 10 posts in r/SaaS</div>
-                        <div className="text-xs text-[#818384]">Train the algorithm on your account's category interests.</div>
-                    </div>
-                </div>
-                <div className="reddit-card p-3 flex gap-3 items-center opacity-50">
-                    <CheckCircle className="text-green-500 w-5 h-5 flex-shrink-0" />
-                    <div>
-                        <div className="text-sm font-bold text-[#818384] line-through">Create profile bio and link to Twitter</div>
-                        <div className="text-xs text-[#818384]">Completed yesterday</div>
-                    </div>
-                </div>
+  return (
+    <div style={{ padding: 32 }} className="fade-up">
+      <div style={{ marginBottom: 28 }}>
+        <h1 style={{ fontFamily: "'Syne',sans-serif", fontSize: 24, fontWeight: 700, color: COLORS.textPri }}>Overview</h1>
+        <p style={{ color: COLORS.textSec, fontSize: 14, marginTop: 4 }}>Your Reddit revenue at a glance</p>
+      </div>
+
+      {/* Stats */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 16, marginBottom: 24 }}>
+        {stats.map((s, i) => (
+          <div key={i} style={{ background: COLORS.bgEl, border: `1px solid ${COLORS.border}`, borderRadius: 12, padding: 20, position: "relative", overflow: "hidden" }}>
+            <div style={{ position: "absolute", top: 0, right: 0, width: 80, height: 80, borderRadius: "50%", background: `radial-gradient(circle, ${s.color}18, transparent 70%)` }} />
+            <p style={{ fontSize: 11, color: COLORS.textSec, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>{s.label}</p>
+            <p style={{ fontFamily: "'Syne',sans-serif", fontSize: 26, fontWeight: 700, color: COLORS.textPri, marginBottom: 4 }}>{s.value}</p>
+            <p style={{ fontSize: 12, fontWeight: 500, color: COLORS.success }}>{s.delta} vs last period</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Charts */}
+      <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 16, marginBottom: 16 }}>
+        <Card style={{ padding: 24 }}>
+          <p style={{ fontFamily: "'Syne',sans-serif", fontWeight: 600, color: COLORS.textPri, marginBottom: 4 }}>Revenue Timeline</p>
+          <p style={{ fontSize: 12, color: COLORS.textSec, marginBottom: 20 }}>Reddit-attributed revenue over time</p>
+          <ResponsiveContainer width="100%" height={200}>
+            <AreaChart data={revData} margin={{ top: 5, right: 5, bottom: 0, left: -20 }}>
+              <defs>
+                <linearGradient id="gR" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#FF4500" stopOpacity={0.35} /><stop offset="100%" stopColor="#FF4500" stopOpacity={0} /></linearGradient>
+                <linearGradient id="gC" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#4A9EFF" stopOpacity={0.2} /><stop offset="100%" stopColor="#4A9EFF" stopOpacity={0} /></linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke={COLORS.border} />
+              <XAxis dataKey="d" tick={{ fontSize: 10, fill: COLORS.textMut }} tickLine={false} />
+              <YAxis tick={{ fontSize: 10, fill: COLORS.textMut }} tickLine={false} axisLine={false} />
+              <Tooltip content={<CustomTip />} />
+              <Area type="monotone" dataKey="r" name="r" stroke="#FF4500" strokeWidth={2} fill="url(#gR)" />
+              <Area type="monotone" dataKey="c" name="c" stroke="#4A9EFF" strokeWidth={1.5} fill="url(#gC)" />
+            </AreaChart>
+          </ResponsiveContainer>
+        </Card>
+
+        <Card style={{ padding: 20 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+            <div style={{ width: 8, height: 8, borderRadius: "50%", background: COLORS.brand }} className="pulse" />
+            <p style={{ fontWeight: 600, fontSize: 13, color: COLORS.textPri }}>Live Opportunities</p>
+          </div>
+          <p style={{ fontSize: 11, color: COLORS.textMut, marginBottom: 16 }}>Threads matching your products today</p>
+          {[{ sub: "r/SaaS", n: 12, type: "looking for tools" }, { sub: "r/smallbusiness", n: 8, type: "alternatives needed" }, { sub: "r/entrepreneur", n: 6, type: "competitor mentions" }].map((o, i) => (
+            <div key={i} style={{ background: COLORS.bgOv, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: 12, marginBottom: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                <span style={{ fontSize: 12, fontWeight: 500, color: COLORS.brandGlow }}>{o.sub}</span>
+                <Badge color={COLORS.brand} bg="rgba(255,69,0,0.1)">{o.n} posts</Badge>
+              </div>
+              <p style={{ fontSize: 11, color: COLORS.textSec }}>{o.type}</p>
             </div>
-        </div>
-    )
+          ))}
+        </Card>
+      </div>
+
+      {/* Bottom row */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+        <Card style={{ padding: 20 }}>
+          <p style={{ fontWeight: 600, fontSize: 13, color: COLORS.textPri, marginBottom: 16 }}>Revenue by Subreddit</p>
+          <ResponsiveContainer width="100%" height={160}>
+            <BarChart data={[{ n: "r/SaaS", v: 1240 }, { n: "r/entrepreneur", v: 780 }, { n: "r/startups", v: 560 }, { n: "r/indiehackers", v: 320 }]} layout="vertical" margin={{ top: 5, right: 5, bottom: 0, left: -10 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={COLORS.border} horizontal={false} />
+              <XAxis type="number" tick={{ fontSize: 10, fill: COLORS.textMut }} tickLine={false} />
+              <YAxis type="category" dataKey="n" tick={{ fontSize: 10, fill: COLORS.textSec }} tickLine={false} width={90} />
+              <Tooltip contentStyle={{ background: COLORS.bgEl, border: `1px solid ${COLORS.border}`, borderRadius: 8, fontSize: 12 }} formatter={v => [fmtUSD(v), "Revenue"]} />
+              <Bar dataKey="v" fill="#FF4500" radius={[0, 4, 4, 0]} maxBarSize={14} />
+            </BarChart>
+          </ResponsiveContainer>
+        </Card>
+
+        <Card style={{ padding: 20 }}>
+          <p style={{ fontWeight: 600, fontSize: 13, color: COLORS.textPri, marginBottom: 16 }}>Recent Posts</p>
+          {posts.slice(0, 4).map(p => (
+            <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+              <div style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, background: p.status === "posted" ? COLORS.success : COLORS.border, boxShadow: p.status === "posted" ? `0 0 6px ${COLORS.success}60` : "none" }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <p style={{ fontSize: 12, fontWeight: 500, color: COLORS.textPri, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.title}</p>
+                <p style={{ fontSize: 11, color: COLORS.textMut }}>{p.sub}</p>
+              </div>
+              <div style={{ textAlign: "right", flexShrink: 0 }}>
+                {p.rev > 0 ? <p style={{ fontSize: 12, fontWeight: 600, color: COLORS.success }}>{fmtUSD(p.rev)}</p> : <Badge>{p.status}</Badge>}
+                {p.ago && <p style={{ fontSize: 11, color: COLORS.textMut }}>{p.ago} ago</p>}
+              </div>
+            </div>
+          ))}
+        </Card>
+      </div>
+    </div>
+  );
 }
 
-function CompetitorRadar() {
-    return (
-        <div className="space-y-6">
-            <div className="reddit-card p-4">
-                <h2 className="text-lg font-medium text-[#D7DADC] mb-1">Competitor Radar</h2>
-                <p className="text-xs text-[#818384] mb-4">Intercept users complaining about competitor products in real-time.</p>
-                <div className="flex flex-col md:flex-row gap-2">
-                    <Input placeholder="Add a competitor (e.g. Notion, Intercom)..." className="reddit-input flex-1" />
-                    <button className="reddit-btn-secondary"><Plus size={16} className="mr-1" /> Add Alert</button>
-                </div>
-                <div className="flex gap-2 mt-4 flex-wrap">
-                    <Badge variant="outline" className="text-[#D7DADC] border-[#343536] bg-[#272729]">Notion <LogOut size={10} className="ml-1 opacity-50 cursor-pointer hover:opacity-100" /></Badge>
-                    <Badge variant="outline" className="text-[#D7DADC] border-[#343536] bg-[#272729]">Linear <LogOut size={10} className="ml-1 opacity-50 cursor-pointer hover:opacity-100" /></Badge>
-                </div>
+// ── DISCOVER PAGE ─────────────────────────────────────────────────────────────
+
+function DiscoverPage() {
+  const [form, setForm] = useState({ product: "", customer: "", url: "", price: "" });
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const [saved, setSaved] = useState(new Set());
+
+  const search = (e) => {
+    e.preventDefault();
+    if (!form.product) return;
+    setLoading(true);
+    setTimeout(() => { setResults([...subData].sort((a, b) => b.opp - a.opp)); setLoading(false); }, 1600);
+  };
+
+  const tolColors = { high: { bg: "rgba(34,211,160,0.1)", c: COLORS.success }, medium: { bg: "rgba(245,166,35,0.1)", c: COLORS.warning }, low: { bg: "rgba(248,113,113,0.1)", c: COLORS.danger } };
+
+  return (
+    <div style={{ padding: 32 }} className="fade-up">
+      <div style={{ marginBottom: 24 }}>
+        <h1 style={{ fontFamily: "'Syne',sans-serif", fontSize: 24, fontWeight: 700, color: COLORS.textPri }}>Discover</h1>
+        <p style={{ color: COLORS.textSec, fontSize: 14, marginTop: 4 }}>Find high-intent subreddits for your product</p>
+      </div>
+
+      <Card style={{ padding: 24, marginBottom: 20 }}>
+        <form onSubmit={search}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 16 }}>
+            <div><label style={{ display: "block", fontSize: 11, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Product *</label>
+              <Input value={form.product} onChange={e => setForm(f => ({ ...f, product: e.target.value }))} placeholder="e.g. Reddit marketing tool for founders" /></div>
+            <div><label style={{ display: "block", fontSize: 11, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Target Customer</label>
+              <Input value={form.customer} onChange={e => setForm(f => ({ ...f, customer: e.target.value }))} placeholder="e.g. SaaS founders, indie hackers" /></div>
+            <div><label style={{ display: "block", fontSize: 11, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Product URL</label>
+              <Input value={form.url} onChange={e => setForm(f => ({ ...f, url: e.target.value }))} placeholder="https://yourproduct.com" /></div>
+            <div><label style={{ display: "block", fontSize: 11, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Price</label>
+              <Input value={form.price} onChange={e => setForm(f => ({ ...f, price: e.target.value }))} placeholder="e.g. $49/month" /></div>
+          </div>
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <Btn onClick={search} disabled={!form.product || loading}>
+              {loading ? <><span className="spin" style={{ width: 13, height: 13, border: "2px solid rgba(255,255,255,0.3)", borderTopColor: "white", borderRadius: "50%", display: "inline-block" }} /> Analyzing...</> : "⊕ Discover Subreddits"}
+            </Btn>
+          </div>
+        </form>
+      </Card>
+
+      {results.length > 0 && (
+        <div style={{ display: "flex", gap: 16 }} className="fade-up">
+          <Card style={{ flex: 1, overflow: "hidden" }}>
+            <div style={{ padding: "14px 20px", borderBottom: `1px solid ${COLORS.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <p style={{ fontWeight: 600, fontSize: 13, color: COLORS.textPri }}>{results.length} subreddits found</p>
+              <p style={{ fontSize: 11, color: COLORS.textMut }}>Sorted by opportunity score</p>
             </div>
-
-            <div className="flex items-center gap-2 mb-2 mt-6">
-                <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                <span className="text-xs font-bold text-[#818384] uppercase tracking-wider">Live Interception Feed</span>
-            </div>
-
-            <RedditPost
-                subreddit="productivity" author="user_tired" time="45m ago"
-                title="Is Notion getting too clunky for anyone else?"
-                body="I just want a simple text editor that doesn't feel like an enterprise database. It takes 5 seconds to load a page now."
-                upvotes="452" customBadge={<Radio className="w-4 h-4 text-blue-500" />}
-            />
-            <RedditPost
-                subreddit="macapps" author="dev_guy" time="2h ago"
-                title="Linear pricing model update is brutal for solo devs."
-                body="Anyone migrating off? Looking for lightweight issue trackers that don't charge by seat for contractors."
-                upvotes="1.2k" customBadge={<Radio className="w-4 h-4 text-blue-500" />}
-            />
-        </div>
-    )
-}
-
-function RevenueAnalytics({ user }: { user: any }) {
-    const { isLoading, data } = db.useQuery({ revenue: { $: { where: { user_id: user?.id } } }, posts: { $: { where: { user_id: user?.id } } } });
-
-    // Auto-calculate metrics
-    const revenues = data?.revenue || [];
-    const totalRev = revenues.reduce((sum, r) => sum + r.amount, 0);
-    const revFormatted = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(totalRev);
-
-    // Simulate webhook
-    const handleSimulateStripe = () => {
-        const subreddits = ["r/SaaS", "r/macapps", "r/EntrepreneurRideAlong"];
-        db.transact([
-            db.tx.revenue[id()].update({
-                user_id: user?.id,
-                post_id: id(),
-                amount: Math.floor(Math.random() * 50) + 19, // Random $19-$69 purchase
-                source: subreddits[Math.floor(Math.random() * subreddits.length)],
-                created_at: Date.now()
-            })
-        ]);
-    };
-
-    // Calculate Subreddit Distribution
-    const subDist: Record<string, { rev: number, clicks: number }> = {
-        "r/SaaS": { rev: 0, clicks: 12 },
-        "r/macapps": { rev: 0, clicks: 4 },
-        "r/EntrepreneurRideAlong": { rev: 0, clicks: 0 },
-    };
-    revenues.forEach(r => {
-        if (subDist[r.source]) {
-            subDist[r.source].rev += r.amount;
-        } else {
-            subDist[r.source] = { rev: r.amount, clicks: 1 };
-        }
-    });
-
-    const subData = Object.entries(subDist).map(([name, stats]) => ({
-        name,
-        rev: new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(stats.rev),
-        rawRev: stats.rev,
-        clicks: stats.clicks + (stats.rev > 0 ? Math.floor(stats.rev / 10) : 0),
-        pct: totalRev > 0 ? (stats.rev / totalRev) * 100 : 0
-    })).sort((a, b) => b.rawRev - a.rawRev);
-
-    return (
-        <div className="space-y-4">
-            <div className="flex justify-between items-center mb-2">
-                <h2 className="text-lg font-medium text-[#D7DADC]">Revenue Attribution</h2>
-                <button onClick={handleSimulateStripe} className="text-[10px] font-bold px-2 py-1 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 hover:bg-blue-500/20 transition-colors uppercase tracking-wider flex items-center gap-1">
-                    <Zap size={10} /> Simulate Stripe Checkout
-                </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="reddit-card p-4 flex flex-col justify-between">
-                    <div>
-                        <div className="text-[10px] text-[#818384] font-bold uppercase tracking-wider mb-1">Total Reddit Revenue</div>
-                        <div className="text-3xl font-bold text-[#D7DADC]">{revFormatted.split('.')[0]}<span className="text-lg text-[#818384] font-medium ml-1">.{revFormatted.split('.')[1]}</span></div>
-                    </div>
-                    <div className="flex items-center gap-1 text-xs text-green-500 font-bold mt-4">
-                        <TrendingUp size={14} /> +12% from last week
-                    </div>
-                </div>
-
-                <div className="reddit-card p-4 flex flex-col justify-between">
-                    <div>
-                        <div className="text-[10px] text-[#818384] font-bold uppercase tracking-wider mb-1">Total Click-Throughs</div>
-                        <div className="text-3xl font-bold text-[#D7DADC]">1,402</div>
-                    </div>
-                    <div className="flex items-center gap-1 text-xs text-[#818384] font-bold mt-4">
-                        <Activity size={14} /> 12 unique posts tracked
-                    </div>
-                </div>
-            </div>
-
-            <div className="reddit-card p-4">
-                <h3 className="text-sm font-bold text-[#D7DADC] mb-4">Traffic by Subreddit (Past 30 Days)</h3>
-                <div className="space-y-4">
-                    {subData.map((s, i) => (
-                        <div key={i} className="flex items-center gap-3">
-                            <div className="w-40 text-xs font-medium text-[#D7DADC] truncate">{s.name}</div>
-                            <div className="flex-1 h-6 bg-[#030303] border border-[#343536] rounded overflow-hidden flex items-center relative group">
-                                <div className="absolute top-0 bottom-0 left-0 bg-[#FF4500] hover:bg-[#FF5D22] transition-all duration-500" style={{ width: `${s.pct}%` }} />
-                                <span className="absolute left-2 text-[10px] font-bold text-white z-10 opacity-0 group-hover:opacity-100 transition-opacity">{s.clicks} clicks</span>
-                            </div>
-                            <div className="w-20 text-right text-xs font-bold text-green-400">{s.rev}</div>
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0 }}>
+                <thead>
+                  <tr>{["Subreddit", "Members", "Avg Comments", "Intent", "Risk", "Promo", "Opp.", ""].map(h => (
+                    <th key={h} style={{ padding: "10px 16px", textAlign: "left", fontSize: 11, fontWeight: 500, letterSpacing: "0.06em", textTransform: "uppercase", color: COLORS.textMut, borderBottom: `1px solid ${COLORS.border}` }}>{h}</th>
+                  ))}</tr>
+                </thead>
+                <tbody>
+                  {results.map((s, i) => (
+                    <tr key={s.n} onClick={() => setSelected(selected?.n === s.n ? null : s)} style={{ cursor: "pointer", background: selected?.n === s.n ? "rgba(255,69,0,0.05)" : "transparent", transition: "background 0.15s" }}
+                      onMouseEnter={e => { if (selected?.n !== s.n) e.currentTarget.style.background = "rgba(255,255,255,0.02)"; }}
+                      onMouseLeave={e => { if (selected?.n !== s.n) e.currentTarget.style.background = "transparent"; }}>
+                      <td style={{ padding: "14px 16px", borderBottom: `1px solid ${COLORS.bgEl}` }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          <div style={{ width: 28, height: 28, borderRadius: "50%", background: "rgba(255,69,0,0.12)", color: COLORS.brand, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700 }}>{s.n[2].toUpperCase()}</div>
+                          <span style={{ fontSize: 13.5, fontWeight: 500, color: COLORS.textPri }}>{s.n}</span>
                         </div>
-                    ))}
-                </div>
-            </div>
-            <p className="text-center text-[#818384] text-xs font-bold pt-4 pb-8"><LinkIcon size={12} className="inline mr-1" /> Webhook tracking active via Stripe/Subramp sync.</p>
-        </div>
-    )
-}
-
-function CompanySettings({ user }: { user: any }) {
-    const { isLoading, data } = db.useQuery({ settings: { $: { where: { user_id: user?.id } } } });
-    const profileId = data?.settings?.[0]?.id || id();
-    const [saving, setSaving] = useState(false);
-
-    // Provide default fallback locally if none exists
-    const localSettings = data?.settings?.[0] || { company_name: "Subramp", base_url: "https://subramp.io", pitch: "A Reddit marketing OS...", backstory: "I built this because I kept getting banned on r/SaaS..." };
-
-    const handleSave = (e: React.FormEvent) => {
-        e.preventDefault();
-        setSaving(true);
-        const fd = new FormData(e.target as HTMLFormElement);
-        db.transact([
-            db.tx.settings[data?.settings?.[0]?.id || id()].update({
-                user_id: user.id || 'dev-001',
-                company_name: fd.get('company_name') as string,
-                base_url: fd.get('base_url') as string,
-                pitch: fd.get('pitch') as string,
-                backstory: fd.get('backstory') as string,
-                updated_at: Date.now()
-            })
-        ]);
-        setTimeout(() => { setSaving(false); alert("Company settings locked in!"); }, 500);
-    }
-
-    if (isLoading) return <div className="p-4 text-[#818384]">Loading profile context...</div>;
-
-    return (
-        <div className="space-y-6">
-            <div className="reddit-card p-4">
-                <h2 className="text-lg font-medium text-[#D7DADC] mb-1">Company Profile & AI Grounding</h2>
-                <p className="text-xs text-[#818384] mb-4">Teach Subramp how to talk about your product in generated posts.</p>
-
-                <form onSubmit={handleSave} className="space-y-4">
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="space-y-1">
-                            <Label className="text-[#D7DADC]">Product Name</Label>
-                            <Input name="company_name" className="reddit-input" defaultValue={localSettings.company_name} required />
-                        </div>
-                        <div className="space-y-1">
-                            <Label className="text-[#D7DADC]">Target Base URL</Label>
-                            <Input name="base_url" className="reddit-input" defaultValue={localSettings.base_url} required />
-                        </div>
-                    </div>
-
-                    <div className="space-y-1">
-                        <Label className="text-[#D7DADC]">1-Sentence Pitch</Label>
-                        <Input name="pitch" className="reddit-input" defaultValue={localSettings.pitch} required />
-                    </div>
-
-                    <div className="space-y-1">
-                        <Label className="text-[#D7DADC]">Founder Backstory (AI Persona context)</Label>
-                        <textarea name="backstory" className="flex min-h-[120px] w-full reddit-input" defaultValue={localSettings.backstory} required />
-                    </div>
-
-                    <div className="p-3 bg-blue-500/10 border border-blue-500/20 rounded flex items-start gap-2">
-                        <Activity className="text-blue-500 shrink-0 mt-0.5" size={16} />
-                        <p className="text-xs text-[#D7DADC]">Your AI persona is operating at <span className="font-bold text-blue-400">92% Reddit Compliance</span> based on the current backstory tone.</p>
-                    </div>
-
-                    <div className="flex justify-end border-t border-[#343536] pt-4 mt-2">
-                        <button type="submit" disabled={saving} className="reddit-btn-brand">
-                            {saving ? "Saving..." : "Save Profile State"}
+                      </td>
+                      <td style={{ padding: "14px 16px", borderBottom: `1px solid ${COLORS.bgEl}`, fontSize: 13, color: COLORS.textSec }}>{fmt(s.members)}</td>
+                      <td style={{ padding: "14px 16px", borderBottom: `1px solid ${COLORS.bgEl}`, fontSize: 13, color: COLORS.textSec }}>{s.avg}</td>
+                      <td style={{ padding: "14px 16px", borderBottom: `1px solid ${COLORS.bgEl}`, minWidth: 120 }}><ScoreBar score={s.intent} color={COLORS.info} /></td>
+                      <td style={{ padding: "14px 16px", borderBottom: `1px solid ${COLORS.bgEl}`, minWidth: 120 }}><ScoreBar score={s.risk} color={s.risk < 30 ? COLORS.success : s.risk < 60 ? COLORS.warning : COLORS.danger} /></td>
+                      <td style={{ padding: "14px 16px", borderBottom: `1px solid ${COLORS.bgEl}` }}><Badge color={tolColors[s.tol].c} bg={tolColors[s.tol].bg}>{s.tol}</Badge></td>
+                      <td style={{ padding: "14px 16px", borderBottom: `1px solid ${COLORS.bgEl}`, fontSize: 14, fontWeight: 700, color: s.opp >= 80 ? COLORS.success : s.opp >= 60 ? COLORS.warning : COLORS.textSec }}>{s.opp}</td>
+                      <td style={{ padding: "14px 16px", borderBottom: `1px solid ${COLORS.bgEl}` }}>
+                        <button onClick={e => { e.stopPropagation(); setSaved(sv => { const n = new Set(sv); n.has(s.n) ? n.delete(s.n) : n.add(s.n); return n; }) }}
+                          style={{ fontSize: 11, padding: "5px 10px", borderRadius: 6, border: `1px solid ${saved.has(s.n) ? "rgba(255,69,0,0.3)" : COLORS.border}`, background: saved.has(s.n) ? "rgba(255,69,0,0.1)" : "transparent", color: saved.has(s.n) ? COLORS.brand : COLORS.textSec, cursor: "pointer" }}>
+                          {saved.has(s.n) ? "✓ Saved" : "Save"}
                         </button>
-                    </div>
-                </form>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
+          </Card>
+
+          {selected && (
+            <Card style={{ width: 260, flexShrink: 0, padding: 20 }} className="fade-up">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+                <h3 style={{ fontFamily: "'Syne',sans-serif", fontWeight: 700, color: COLORS.textPri }}>{selected.n}</h3>
+                <button onClick={() => setSelected(null)} style={{ background: "none", border: "none", color: COLORS.textMut, cursor: "pointer", fontSize: 16 }}>✕</button>
+              </div>
+              <div style={{ background: COLORS.bgOv, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: 12, marginBottom: 16 }}>
+                <p style={{ fontSize: 10, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 10 }}>Policy Check</p>
+                {[{ l: "Links allowed", v: selected.tol !== "low" }, { l: "Self-promo OK", v: selected.tol === "high" }, { l: "Low karma needed", v: selected.risk < 50 }].map(item => (
+                  <div key={item.l} style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+                    <span style={{ fontSize: 12, color: COLORS.textSec }}>{item.l}</span>
+                    <span style={{ color: item.v ? COLORS.success : COLORS.danger, fontWeight: 600 }}>{item.v ? "✓" : "✗"}</span>
+                  </div>
+                ))}
+              </div>
+              <div style={{ marginBottom: 16 }}>
+                {[["Intent", selected.intent, COLORS.info], ["Risk", selected.risk, selected.risk < 30 ? COLORS.success : selected.risk < 60 ? COLORS.warning : COLORS.danger], ["Opportunity", selected.opp, COLORS.brand]].map(([l, v, c]) => (
+                  <div key={l} style={{ marginBottom: 12 }}>
+                    <p style={{ fontSize: 10, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>{l}</p>
+                    <ScoreBar score={v} color={c} />
+                  </div>
+                ))}
+              </div>
+              <Btn style={{ width: "100%", justifyContent: "center" }}>Generate Post →</Btn>
+            </Card>
+          )}
         </div>
-    )
+      )}
+
+      {results.length === 0 && !loading && (
+        <Card style={{ padding: 80, textAlign: "center" }}>
+          <div style={{ width: 64, height: 64, borderRadius: 16, background: "rgba(255,69,0,0.08)", border: "1px solid rgba(255,69,0,0.12)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px", fontSize: 28 }}>⊕</div>
+          <p style={{ fontFamily: "'Syne',sans-serif", fontWeight: 600, color: COLORS.textPri, marginBottom: 8 }}>Discover your audience</p>
+          <p style={{ fontSize: 13, color: COLORS.textMut }}>Enter your product details to find the highest-intent subreddits</p>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+// ── CAMPAIGNS / POST GENERATOR ────────────────────────────────────────────────
+
+const TONES = [
+  { v: "story", l: "Story", d: "Personal narrative" },
+  { v: "educational", l: "Educational", d: "Share knowledge" },
+  { v: "data", l: "Data-backed", d: "Insights-led" },
+  { v: "problem-solution", l: "Problem → Solution", d: "Identify pain" },
+  { v: "ama", l: "AMA Style", d: "Builds authority" },
+  { v: "case-study", l: "Case Study", d: "Before/after" },
+];
+const SUBS = ["r/SaaS", "r/entrepreneur", "r/indiehackers", "r/startups", "r/smallbusiness", "r/webdev"];
+
+function CampaignsPage() {
+  const [form, setForm] = useState({ sub: "", product: "", url: "", tone: "story", agg: 2, ctx: "" });
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [copied, setCopied] = useState(null);
+
+  const generate = async (e) => {
+    e?.preventDefault();
+    if (!form.sub || !form.product) return;
+    setLoading(true); setResult(null);
+
+    try {
+      const res = await fetch("/api/generate-post", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subreddit: form.sub, product: form.product, url: form.url, tone: form.tone, aggression: form.agg, customContext: form.ctx })
+      });
+      const data = await res.json();
+      setResult(data.post);
+    } catch {
+      // Demo fallback
+      await new Promise(r => setTimeout(r, 1800));
+      setResult({
+        headline: `How ${form.product || "our tool"} helped me grow 40% without spending on ads`,
+        body: `Six months ago I was stuck.\n\nEvery marketing channel felt saturated. Twitter wasn't converting. Cold email open rates were tanking. SEO was a 12-month play I couldn't afford.\n\nThen I started treating Reddit seriously — not as a broadcast channel, but as a conversation.\n\nI spent two weeks just contributing. No links, no self-promotion. Just being genuinely helpful in ${form.sub || "the community"}.\n\nThen when I did share what I built, people were receptive. Really receptive.\n\n400+ signups in 3 days. $${Math.floor(Math.random() * 5 + 2)}K in revenue attributed directly to this one post.\n\nThe key: I led with value. The product mention was almost incidental — a footnote to an actually useful post.\n\nHappy to share the exact template in the comments.`,
+        ctaSuggestions: [
+          "Comment 'template' and I'll DM you the exact framework I used",
+          "Full case study linked in my profile bio",
+          "What's your biggest challenge with organic growth? Drop it below"
+        ],
+        commentStrategy: `Reply to every comment in the first 2 hours. Ask follow-up questions to generate depth. Mention the product URL only when someone directly asks.`,
+        riskLevel: "low",
+        nativeScore: 87
+      });
+    }
+    setLoading(false);
+  };
+
+  const copy = (text, field) => {
+    navigator.clipboard?.writeText(text).catch(() => { });
+    setCopied(field); setTimeout(() => setCopied(null), 2000);
+  };
+
+  const CopyBtn = ({ text, field, label = "Copy" }) => (
+    <button onClick={() => copy(text, field)} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, padding: "5px 10px", borderRadius: 6, border: `1px solid ${copied === field ? "rgba(34,211,160,0.3)" : COLORS.border}`, background: copied === field ? "rgba(34,211,160,0.08)" : "transparent", color: copied === field ? COLORS.success : COLORS.textSec, cursor: "pointer", transition: "all 0.15s" }}>
+      {copied === field ? "✓ Copied!" : `⧉ ${label}`}
+    </button>
+  );
+
+  return (
+    <div style={{ padding: 32 }} className="fade-up">
+      <div style={{ marginBottom: 24 }}>
+        <h1 style={{ fontFamily: "'Syne',sans-serif", fontSize: 24, fontWeight: 700, color: COLORS.textPri }}>Post Generator</h1>
+        <p style={{ color: COLORS.textSec, fontSize: 14, marginTop: 4 }}>Generate Reddit-native posts with Claude Sonnet</p>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "2fr 3fr", gap: 24 }}>
+        {/* Form */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <Card style={{ padding: 18 }}>
+            <label style={{ display: "block", fontSize: 11, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 10 }}>Target Subreddit *</label>
+            <select value={form.sub} onChange={e => setForm(f => ({ ...f, sub: e.target.value }))} style={{ width: "100%", background: "#080A0F", border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: "9px 13px", fontFamily: "'DM Sans',sans-serif", fontSize: 13.5, color: COLORS.textPri, outline: "none" }}>
+              <option value="">Select subreddit...</option>
+              {SUBS.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </Card>
+
+          <Card style={{ padding: 18 }}>
+            <label style={{ display: "block", fontSize: 11, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 10 }}>Product *</label>
+            <Input value={form.product} onChange={e => setForm(f => ({ ...f, product: e.target.value }))} placeholder="Product name + one-line description" style={{ marginBottom: 10 }} />
+            <Input value={form.url} onChange={e => setForm(f => ({ ...f, url: e.target.value }))} placeholder="https://yourproduct.com" />
+          </Card>
+
+          <Card style={{ padding: 18 }}>
+            <label style={{ display: "block", fontSize: 11, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 10 }}>Tone</label>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              {TONES.map(t => (
+                <div key={t.v} onClick={() => setForm(f => ({ ...f, tone: t.v }))} style={{ padding: 10, borderRadius: 8, border: `1px solid ${form.tone === t.v ? "rgba(255,69,0,0.3)" : COLORS.border}`, background: form.tone === t.v ? "rgba(255,69,0,0.07)" : "transparent", cursor: "pointer", transition: "all 0.15s" }}>
+                  <p style={{ fontSize: 12, fontWeight: 600, color: form.tone === t.v ? COLORS.brand : COLORS.textPri }}>{t.l}</p>
+                  <p style={{ fontSize: 10, color: COLORS.textMut, marginTop: 2 }}>{t.d}</p>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <Card style={{ padding: 18 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
+              <label style={{ fontSize: 11, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em" }}>Promo Aggressiveness</label>
+              <span style={{ fontSize: 12, fontWeight: 600, color: form.agg <= 2 ? COLORS.success : form.agg <= 3 ? COLORS.warning : COLORS.danger }}>
+                {["", "Very Subtle", "Subtle", "Moderate", "Direct", "Very Direct"][form.agg]}
+              </span>
+            </div>
+            <input type="range" min={1} max={5} value={form.agg} onChange={e => setForm(f => ({ ...f, agg: +e.target.value }))} style={{ width: "100%", accentColor: COLORS.brand }} />
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: COLORS.textMut, marginTop: 4 }}>
+              <span>Value-first</span><span>Direct CTA</span>
+            </div>
+          </Card>
+
+          <Card style={{ padding: 18 }}>
+            <label style={{ display: "block", fontSize: 11, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 10 }}>Extra Context</label>
+            <Textarea value={form.ctx} onChange={e => setForm(f => ({ ...f, ctx: e.target.value }))} placeholder="Any angles, results, or stories to include..." rows={3} />
+          </Card>
+
+          <Btn onClick={generate} disabled={!form.sub || !form.product || loading} style={{ width: "100%", justifyContent: "center", padding: "12px 20px" }}>
+            {loading ? <><span className="spin" style={{ width: 14, height: 14, border: "2px solid rgba(255,255,255,0.3)", borderTopColor: "white", borderRadius: "50%", display: "inline-block" }} /> Claude is writing...</> : "✦ Generate Post"}
+          </Btn>
+        </div>
+
+        {/* Output */}
+        <div>
+          {loading && (
+            <Card style={{ padding: 40, textAlign: "center" }} className="fade-up">
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 12, marginBottom: 24 }}>
+                <div style={{ width: 36, height: 36, borderRadius: "50%", background: "rgba(255,69,0,0.1)", border: "1px solid rgba(255,69,0,0.2)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <span style={{ color: COLORS.brand }}>✦</span>
+                </div>
+                <span style={{ color: COLORS.textSec, fontSize: 14 }}>Claude Sonnet is writing your post...</span>
+              </div>
+              <div style={{ maxWidth: 360, margin: "0 auto" }}>
+                {[100, 80, 90, 60, 75, 85].map((w, i) => <div key={i} className="shimmer" style={{ height: 12, marginBottom: 10, width: `${w}%` }} />)}
+              </div>
+            </Card>
+          )}
+
+          {result && !loading && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }} className="fade-up">
+              {/* Score badges */}
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <Badge color={result.riskLevel === "low" ? COLORS.success : COLORS.warning} bg={result.riskLevel === "low" ? "rgba(34,211,160,0.08)" : "rgba(245,166,35,0.08)"}>
+                  ● {result.riskLevel === "low" ? "Low removal risk" : "Medium risk"}
+                </Badge>
+                <Badge color={COLORS.info} bg="rgba(74,158,255,0.08)">Native score: {result.nativeScore}/100</Badge>
+                <div style={{ marginLeft: "auto" }}>
+                  <Btn onClick={generate} variant="secondary" size="sm">↻ Regenerate</Btn>
+                </div>
+              </div>
+
+              {/* Headline */}
+              <Card style={{ padding: 20 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
+                  <p style={{ fontSize: 10, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em" }}>Headline / Title</p>
+                  <CopyBtn text={result.headline} field="headline" />
+                </div>
+                <p style={{ fontFamily: "'Syne',sans-serif", fontWeight: 600, color: COLORS.textPri, lineHeight: 1.4, fontSize: 15 }}>{result.headline}</p>
+              </Card>
+
+              {/* Body */}
+              <Card style={{ padding: 20 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+                  <p style={{ fontSize: 10, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em" }}>Post Body</p>
+                  <CopyBtn text={result.body} field="body" label="Copy post" />
+                </div>
+                <div style={{ borderLeft: `2px solid ${COLORS.border}`, paddingLeft: 16 }}>
+                  <pre style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 12, color: COLORS.textSec, whiteSpace: "pre-wrap", lineHeight: 1.7 }}>{result.body}</pre>
+                </div>
+              </Card>
+
+              {/* CTAs */}
+              <Card style={{ padding: 20 }}>
+                <p style={{ fontSize: 10, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 14 }}>CTA Suggestions</p>
+                {result.ctaSuggestions.map((cta, i) => (
+                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, background: COLORS.bgOv, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: 12, marginBottom: 8 }}>
+                    <span style={{ width: 20, height: 20, borderRadius: "50%", background: "rgba(255,69,0,0.12)", color: COLORS.brand, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 700, flexShrink: 0 }}>{i + 1}</span>
+                    <p style={{ fontSize: 12, color: COLORS.textSec, flex: 1 }}>{cta}</p>
+                    <CopyBtn text={cta} field={`cta${i}`} />
+                  </div>
+                ))}
+              </Card>
+
+              {/* Comment strategy */}
+              <Card style={{ padding: 20 }}>
+                <p style={{ fontSize: 10, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 10 }}>Comment Strategy</p>
+                <p style={{ fontSize: 13, color: COLORS.textSec, lineHeight: 1.6 }}>{result.commentStrategy}</p>
+              </Card>
+
+              {/* Compliance note */}
+              <div style={{ borderRadius: 10, padding: 16, background: "rgba(74,158,255,0.05)", border: "1px solid rgba(74,158,255,0.12)", display: "flex", gap: 12 }}>
+                <span style={{ color: COLORS.info }}>ℹ</span>
+                <p style={{ fontSize: 12, color: COLORS.textSec, lineHeight: 1.5 }}>Subramp does <strong style={{ color: COLORS.textPri }}>not</strong> auto-post. Copy this manually to Reddit. Always review subreddit rules before posting.</p>
+              </div>
+            </div>
+          )}
+
+          {!result && !loading && (
+            <Card style={{ padding: 80, textAlign: "center" }}>
+              <div style={{ fontSize: 40, marginBottom: 16 }}>✦</div>
+              <p style={{ fontFamily: "'Syne',sans-serif", fontWeight: 600, color: COLORS.textPri, marginBottom: 8 }}>Configure and generate</p>
+              <p style={{ fontSize: 13, color: COLORS.textMut }}>Fill in the form and Claude Sonnet will write a Reddit-native post tailored to your subreddit's culture</p>
+            </Card>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── POST HISTORY PAGE ─────────────────────────────────────────────────────────
+
+function HistoryPage() {
+  const [filter, setFilter] = useState("all");
+  const [selected, setSelected] = useState(null);
+  const [copied, setCopied] = useState(null);
+  const [showRevModal, setShowRevModal] = useState(false);
+  const [revAmount, setRevAmount] = useState("");
+  const [postsState, setPostsState] = useState(posts);
+
+  const filtered = postsState.filter(p => filter === "all" || p.status === filter);
+  const statusCfg = {
+    posted: { bg: "rgba(34,211,160,0.1)", c: COLORS.success },
+    draft: { bg: "rgba(74,158,255,0.1)", c: COLORS.info },
+    removed: { bg: "rgba(248,113,113,0.1)", c: COLORS.danger }
+  };
+
+  const copy = (text, id) => {
+    navigator.clipboard?.writeText(text).catch(() => { });
+    setCopied(id); setTimeout(() => setCopied(null), 2000);
+  };
+
+  const logRevenue = () => {
+    if (!revAmount || !selected) return;
+    setPostsState(prev => prev.map(p => p.id === selected.id ? { ...p, rev: p.rev + Number(revAmount) } : p));
+    setSelected(prev => ({ ...prev, rev: prev.rev + Number(revAmount) }));
+    setRevAmount(""); setShowRevModal(false);
+  };
+
+  return (
+    <div style={{ padding: 32 }} className="fade-up">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
+        <div>
+          <h1 style={{ fontFamily: "'Syne',sans-serif", fontSize: 24, fontWeight: 700, color: COLORS.textPri }}>Post History</h1>
+          <p style={{ color: COLORS.textSec, fontSize: 14, marginTop: 4 }}>All posts with revenue attribution</p>
+        </div>
+        <Btn>+ New Post</Btn>
+      </div>
+
+      {/* Quick stats */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14, marginBottom: 20 }}>
+        {[{ l: "Total Posts", v: postsState.length, c: COLORS.textSec }, { l: "Posted", v: postsState.filter(p => p.status === "posted").length, c: COLORS.success }, { l: "Total Clicks", v: postsState.reduce((s, p) => s + p.clicks, 0), c: COLORS.info }, { l: "Revenue Attributed", v: fmtUSD(postsState.reduce((s, p) => s + p.rev, 0)), c: COLORS.brand }].map(s => (
+          <Card key={s.l} style={{ padding: 16 }}>
+            <p style={{ fontSize: 10, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>{s.l}</p>
+            <p style={{ fontFamily: "'Syne',sans-serif", fontSize: 22, fontWeight: 700, color: s.c }}>{s.v}</p>
+          </Card>
+        ))}
+      </div>
+
+      <div style={{ display: "flex", gap: 16 }}>
+        <Card style={{ flex: 1, overflow: "hidden" }}>
+          {/* Filters */}
+          <div style={{ display: "flex", gap: 6, padding: 12, borderBottom: `1px solid ${COLORS.border}` }}>
+            {["all", "posted", "draft", "removed"].map(f => (
+              <button key={f} onClick={() => setFilter(f)} style={{ fontSize: 12, padding: "6px 12px", borderRadius: 6, border: `1px solid ${filter === f ? "rgba(255,69,0,0.25)" : "transparent"}`, background: filter === f ? "rgba(255,69,0,0.1)" : "transparent", color: filter === f ? COLORS.brand : COLORS.textSec, cursor: "pointer", fontWeight: filter === f ? 500 : 400, textTransform: "capitalize", fontFamily: "'DM Sans',sans-serif", transition: "all 0.15s" }}>
+                {f === "all" ? `All (${postsState.length})` : `${f.charAt(0).toUpperCase() + f.slice(1)} (${postsState.filter(p => p.status === f).length})`}
+              </button>
+            ))}
+          </div>
+
+          <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0 }}>
+            <thead>
+              <tr>{["Post", "Status", "Clicks", "Revenue", "Date", ""].map(h => (
+                <th key={h} style={{ padding: "10px 16px", textAlign: "left", fontSize: 11, fontWeight: 500, letterSpacing: "0.06em", textTransform: "uppercase", color: COLORS.textMut, borderBottom: `1px solid ${COLORS.border}` }}>{h}</th>
+              ))}</tr>
+            </thead>
+            <tbody>
+              {filtered.map(p => (
+                <tr key={p.id} onClick={() => setSelected(selected?.id === p.id ? null : p)} style={{ cursor: "pointer", background: selected?.id === p.id ? "rgba(255,69,0,0.04)" : "transparent", transition: "background 0.15s" }}
+                  onMouseEnter={e => { if (selected?.id !== p.id) e.currentTarget.style.background = "rgba(255,255,255,0.02)"; }}
+                  onMouseLeave={e => { if (selected?.id !== p.id) e.currentTarget.style.background = "transparent"; }}>
+                  <td style={{ padding: "14px 16px", borderBottom: `1px solid ${COLORS.bgEl}`, maxWidth: 280 }}>
+                    <p style={{ fontSize: 13, fontWeight: 500, color: COLORS.textPri, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.title}</p>
+                    <p style={{ fontSize: 11, color: COLORS.textMut }}>{p.sub}</p>
+                  </td>
+                  <td style={{ padding: "14px 16px", borderBottom: `1px solid ${COLORS.bgEl}` }}>
+                    <Badge color={statusCfg[p.status].c} bg={statusCfg[p.status].bg}>● {p.status}</Badge>
+                  </td>
+                  <td style={{ padding: "14px 16px", borderBottom: `1px solid ${COLORS.bgEl}`, fontSize: 13, color: COLORS.textSec }}>{p.clicks}</td>
+                  <td style={{ padding: "14px 16px", borderBottom: `1px solid ${COLORS.bgEl}` }}>
+                    {p.rev > 0 ? <span style={{ fontSize: 13, fontWeight: 600, color: COLORS.success }}>{fmtUSD(p.rev)}</span> : <span style={{ color: COLORS.textMut, fontSize: 13 }}>—</span>}
+                  </td>
+                  <td style={{ padding: "14px 16px", borderBottom: `1px solid ${COLORS.bgEl}`, fontSize: 12, color: COLORS.textMut }}>{p.ago ? `${p.ago} ago` : "—"}</td>
+                  <td style={{ padding: "14px 16px", borderBottom: `1px solid ${COLORS.bgEl}` }} onClick={e => e.stopPropagation()}>
+                    <button onClick={() => copy(p.title + "\n\n" + p.body, p.id)} style={{ fontSize: 11, padding: "5px 10px", borderRadius: 6, border: `1px solid ${copied === p.id ? "rgba(34,211,160,0.3)" : COLORS.border}`, background: copied === p.id ? "rgba(34,211,160,0.08)" : "transparent", color: copied === p.id ? COLORS.success : COLORS.textSec, cursor: "pointer" }}>
+                      {copied === p.id ? "✓" : "Copy"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+
+        {/* Detail panel */}
+        {selected && (
+          <Card style={{ width: 300, flexShrink: 0, padding: 20 }} className="fade-up">
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 16 }}>
+              <p style={{ fontWeight: 600, fontSize: 13, color: COLORS.textPri }}>Post Details</p>
+              <button onClick={() => setSelected(null)} style={{ background: "none", border: "none", color: COLORS.textMut, cursor: "pointer" }}>✕</button>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 16 }}>
+              {[{ l: "Clicks", v: selected.clicks, c: COLORS.info }, { l: "Revenue", v: selected.rev > 0 ? fmtUSD(selected.rev) : "$0", c: COLORS.success }].map(s => (
+                <div key={s.l} style={{ background: COLORS.bgOv, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: 12, textAlign: "center" }}>
+                  <p style={{ fontSize: 11, color: COLORS.textMut, marginBottom: 4 }}>{s.l}</p>
+                  <p style={{ fontFamily: "'Syne',sans-serif", fontSize: 20, fontWeight: 700, color: s.c }}>{s.v}</p>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ marginBottom: 16 }}>
+              {[{ l: "Subreddit", v: selected.sub, c: COLORS.brandGlow }, { l: "Tone", v: selected.tone, c: COLORS.textSec }, { l: "Status", v: selected.status, c: statusCfg[selected.status].c }].map(item => (
+                <div key={item.l} style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, fontSize: 12 }}>
+                  <span style={{ color: COLORS.textMut }}>{item.l}</span>
+                  <span style={{ color: item.c, fontWeight: 500, textTransform: "capitalize" }}>{item.v}</span>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ borderTop: `1px solid ${COLORS.border}`, paddingTop: 14, marginBottom: 14 }}>
+              <p style={{ fontSize: 11, color: COLORS.textSec, lineHeight: 1.6, marginBottom: 10 }}><strong style={{ color: COLORS.textPri }}>Title:</strong> {selected.title}</p>
+              <p style={{ fontSize: 11, color: COLORS.textMut, lineHeight: 1.6, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical" }}>{selected.body}</p>
+            </div>
+
+            <div style={{ display: "flex", gap: 8 }}>
+              <Btn onClick={() => copy(selected.title + "\n\n" + selected.body, `full-${selected.id}`)} style={{ flex: 1, justifyContent: "center", fontSize: 12 }}>
+                {copied === `full-${selected.id}` ? "✓ Copied!" : "Copy Full Post"}
+              </Btn>
+              <Btn variant="secondary" size="sm" onClick={() => setShowRevModal(true)}>+$</Btn>
+            </div>
+
+            {showRevModal && (
+              <div style={{ marginTop: 14, padding: 14, background: COLORS.bgOv, border: `1px solid ${COLORS.border}`, borderRadius: 8 }}>
+                <p style={{ fontSize: 11, color: COLORS.textMut, marginBottom: 8 }}>Log revenue for this post</p>
+                <Input value={revAmount} onChange={e => setRevAmount(e.target.value)} placeholder="Amount in USD" style={{ marginBottom: 10 }} />
+                <div style={{ display: "flex", gap: 8 }}>
+                  <Btn onClick={logRevenue} size="sm" style={{ flex: 1, justifyContent: "center" }}>Log ${revAmount || "0"}</Btn>
+                  <Btn variant="secondary" size="sm" onClick={() => setShowRevModal(false)}>Cancel</Btn>
+                </div>
+              </div>
+            )}
+          </Card>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── ANALYTICS PAGE ────────────────────────────────────────────────────────────
+
+function AnalyticsPage() {
+  const CustomTip = ({ active, payload, label }) => {
+    if (!active || !payload?.length) return null;
+    return <div style={{ background: COLORS.bgEl, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: "8px 12px" }}>
+      <p style={{ fontSize: 11, color: COLORS.textMut, marginBottom: 4 }}>{label}</p>
+      {payload.map((p, i) => <p key={i} style={{ fontSize: 12, fontWeight: 600, color: p.color }}>{typeof p.value === "number" && p.name === "r" ? fmtUSD(p.value) : p.value}</p>)}
+    </div>;
+  };
+
+  return (
+    <div style={{ padding: 32 }} className="fade-up">
+      <div style={{ marginBottom: 24 }}>
+        <h1 style={{ fontFamily: "'Syne',sans-serif", fontSize: 24, fontWeight: 700, color: COLORS.textPri }}>Analytics</h1>
+        <p style={{ color: COLORS.textSec, fontSize: 14, marginTop: 4 }}>Revenue attribution and post performance insights</p>
+      </div>
+
+      {/* Metrics */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 14, marginBottom: 20 }}>
+        {[{ l: "Total Revenue", v: "$3,100", d: "+34%" }, { l: "Total Clicks", v: "1,640", d: "+28%" }, { l: "Conversion Rate", v: "4.2%", d: "+0.8pt" }, { l: "Avg Rev/Post", v: "$258", d: "+12%" }, { l: "Best Subreddit", v: "r/SaaS", d: "$1,240" }].map(m => (
+          <Card key={m.l} style={{ padding: 16 }}>
+            <p style={{ fontSize: 10, color: COLORS.textMut, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>{m.l}</p>
+            <p style={{ fontFamily: "'Syne',sans-serif", fontSize: 18, fontWeight: 700, color: COLORS.textPri, marginBottom: 4 }}>{m.v}</p>
+            <p style={{ fontSize: 11, color: COLORS.success }}>{m.d}</p>
+          </Card>
+        ))}
+      </div>
+
+      {/* Charts */}
+      <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 16, marginBottom: 16 }}>
+        <Card style={{ padding: 24 }}>
+          <p style={{ fontFamily: "'Syne',sans-serif", fontWeight: 600, color: COLORS.textPri, marginBottom: 4 }}>Revenue & Clicks Timeline</p>
+          <p style={{ fontSize: 12, color: COLORS.textSec, marginBottom: 20 }}>Attribution by Reddit activity</p>
+          <ResponsiveContainer width="100%" height={220}>
+            <AreaChart data={revData} margin={{ top: 5, right: 5, bottom: 0, left: -20 }}>
+              <defs>
+                <linearGradient id="ga1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#FF4500" stopOpacity={0.35} /><stop offset="100%" stopColor="#FF4500" stopOpacity={0} /></linearGradient>
+                <linearGradient id="ga2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#4A9EFF" stopOpacity={0.2} /><stop offset="100%" stopColor="#4A9EFF" stopOpacity={0} /></linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke={COLORS.border} />
+              <XAxis dataKey="d" tick={{ fontSize: 10, fill: COLORS.textMut }} tickLine={false} />
+              <YAxis tick={{ fontSize: 10, fill: COLORS.textMut }} tickLine={false} axisLine={false} />
+              <Tooltip content={<CustomTip />} />
+              <Area type="monotone" dataKey="r" name="r" stroke="#FF4500" strokeWidth={2} fill="url(#ga1)" />
+              <Area type="monotone" dataKey="c" name="c" stroke="#4A9EFF" strokeWidth={1.5} fill="url(#ga2)" />
+            </AreaChart>
+          </ResponsiveContainer>
+        </Card>
+
+        <Card style={{ padding: 24 }}>
+          <p style={{ fontFamily: "'Syne',sans-serif", fontWeight: 600, color: COLORS.textPri, marginBottom: 4 }}>By Subreddit</p>
+          <p style={{ fontSize: 12, color: COLORS.textSec, marginBottom: 16 }}>Revenue distribution</p>
+          <ResponsiveContainer width="100%" height={180}>
+            <PieChart>
+              <Pie data={pieData} cx="50%" cy="50%" innerRadius={50} outerRadius={78} dataKey="v" labelLine={false}>
+                {pieData.map((e, i) => <Cell key={i} fill={e.c} />)}
+              </Pie>
+              <Tooltip contentStyle={{ background: COLORS.bgEl, border: `1px solid ${COLORS.border}`, borderRadius: 8, fontSize: 12 }} formatter={v => [fmtUSD(v)]} />
+            </PieChart>
+          </ResponsiveContainer>
+          <div style={{ marginTop: 8 }}>
+            {pieData.map(s => (
+              <div key={s.name} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, fontSize: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 8, height: 8, borderRadius: "50%", background: s.c, display: "inline-block" }} /><span style={{ color: COLORS.textSec }}>{s.name}</span></div>
+                <span style={{ fontWeight: 500, color: COLORS.textPri }}>{fmtUSD(s.v)}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+        <Card style={{ padding: 24 }}>
+          <p style={{ fontFamily: "'Syne',sans-serif", fontWeight: 600, color: COLORS.textPri, marginBottom: 4 }}>Tone Performance</p>
+          <p style={{ fontSize: 12, color: COLORS.textSec, marginBottom: 20 }}>Avg revenue per post by tone type</p>
+          <ResponsiveContainer width="100%" height={180}>
+            <BarChart data={[{ n: "Story", v: 355 }, { n: "Educational", v: 196 }, { n: "Data", v: 253 }, { n: "Problem→Sol", v: 160 }, { n: "Case Study", v: 150 }]} margin={{ top: 5, right: 5, bottom: 0, left: -20 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={COLORS.border} />
+              <XAxis dataKey="n" tick={{ fontSize: 10, fill: COLORS.textMut }} tickLine={false} />
+              <YAxis tick={{ fontSize: 10, fill: COLORS.textMut }} tickLine={false} axisLine={false} />
+              <Tooltip contentStyle={{ background: COLORS.bgEl, border: `1px solid ${COLORS.border}`, borderRadius: 8, fontSize: 12 }} formatter={v => [fmtUSD(v), "Avg Rev/Post"]} />
+              <Bar dataKey="v" fill="#FF4500" radius={[4, 4, 0, 0]} maxBarSize={32} />
+            </BarChart>
+          </ResponsiveContainer>
+        </Card>
+
+        <Card style={{ padding: 24 }}>
+          <p style={{ fontFamily: "'Syne',sans-serif", fontWeight: 600, color: COLORS.textPri, marginBottom: 4 }}>Subreddit ROI Ranking</p>
+          <p style={{ fontSize: 12, color: COLORS.textSec, marginBottom: 20 }}>Revenue vs posts ratio</p>
+          <div>
+            {[{ n: "r/SaaS", posts: 4, rev: 1240, roi: 87 }, { n: "r/entrepreneur", posts: 3, rev: 780, roi: 62 }, { n: "r/startups", posts: 5, rev: 560, roi: 43 }, { n: "r/indiehackers", posts: 2, rev: 320, roi: 31 }, { n: "r/smallbusiness", posts: 3, rev: 200, roi: 22 }].map((s, i) => (
+              <div key={s.n} style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+                <span style={{ width: 20, height: 20, borderRadius: "50%", background: "rgba(255,69,0,0.1)", color: COLORS.brand, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 700, flexShrink: 0 }}>{i + 1}</span>
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
+                    <span style={{ fontSize: 12, fontWeight: 500, color: COLORS.textPri }}>{s.n}</span>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: COLORS.success }}>{fmtUSD(s.rev)}</span>
+                  </div>
+                  <div style={{ height: 4, background: COLORS.border, borderRadius: 2, overflow: "hidden" }}>
+                    <div style={{ width: `${s.roi}%`, height: "100%", background: i === 0 ? "#FF4500" : i === 1 ? "#4A9EFF" : "#22D3A0", borderRadius: 2, transition: "width 1s ease" }} />
+                  </div>
+                </div>
+                <span style={{ fontSize: 11, color: COLORS.textMut, flexShrink: 0 }}>{s.posts} posts</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+// ── SETTINGS PAGE ─────────────────────────────────────────────────────────────
+
+function SettingsPage({ user }) {
+  const [notifs, setNotifs] = useState({ weekly: true, opps: true, rev: true, shadow: false });
+  const [saved, setSaved] = useState(null);
+  const save = (k) => { setSaved(k); setTimeout(() => setSaved(null), 2000); };
+
+  return (
+    <div style={{ padding: 32, maxWidth: 640 }} className="fade-up">
+      <div style={{ marginBottom: 24 }}>
+        <h1 style={{ fontFamily: "'Syne',sans-serif", fontSize: 24, fontWeight: 700, color: COLORS.textPri }}>Settings</h1>
+        <p style={{ color: COLORS.textSec, fontSize: 14, marginTop: 4 }}>Configure integrations and preferences</p>
+      </div>
+
+      {/* Account */}
+      <Card style={{ padding: 24, marginBottom: 16 }}>
+        <p style={{ fontFamily: "'Syne',sans-serif", fontWeight: 700, fontSize: 13, color: COLORS.textPri, marginBottom: 16 }}>Account</p>
+        <div style={{ display: "flex", alignItems: "center", gap: 14, padding: 16, background: COLORS.bgOv, border: `1px solid ${COLORS.border}`, borderRadius: 10, marginBottom: 16 }}>
+          <div style={{ width: 40, height: 40, borderRadius: "50%", background: "linear-gradient(135deg,#FF4500,#FF6934)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, fontWeight: 700, color: "white", flexShrink: 0 }}>{user[0].toUpperCase()}</div>
+          <div style={{ flex: 1 }}>
+            <p style={{ fontSize: 13, fontWeight: 500, color: COLORS.textPri }}>{user}</p>
+            <p style={{ fontSize: 11, color: COLORS.textMut }}>Free plan · 3 post generations remaining</p>
+          </div>
+          <Btn size="sm">Upgrade to Pro</Btn>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10 }}>
+          {[{ n: "Free", p: "$0", f: ["5 searches", "3 gens", "Basic analytics"] }, { n: "Growth", p: "$49/mo", f: ["Unlimited searches", "Revenue tracking", "5 campaigns"] }, { n: "Pro", p: "$99/mo", f: ["Everything", "Sentiment scanning", "Weekly AI reports"], best: true }].map(plan => (
+            <div key={plan.n} style={{ padding: 14, borderRadius: 10, border: `1px solid ${plan.best ? "rgba(255,69,0,0.25)" : COLORS.border}`, background: plan.best ? "rgba(255,69,0,0.05)" : "transparent" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: COLORS.textPri }}>{plan.n}</span>
+                {plan.best && <Badge color={COLORS.brandGlow} bg={COLORS.brandMuted}>BEST</Badge>}
+              </div>
+              <p style={{ fontFamily: "'Syne',sans-serif", fontWeight: 700, color: COLORS.textPri, marginBottom: 10 }}>{plan.p}</p>
+              {plan.f.map(f => <p key={f} style={{ fontSize: 11, color: COLORS.textMut, marginBottom: 4 }}>✓ {f}</p>)}
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {/* Integrations */}
+      <Card style={{ padding: 24, marginBottom: 16 }}>
+        <p style={{ fontFamily: "'Syne',sans-serif", fontWeight: 700, fontSize: 13, color: COLORS.textPri, marginBottom: 20 }}>Integrations</p>
+        {[{ k: "stripe", icon: "S", name: "Stripe", desc: "Automatic revenue attribution from payments", col: "#635BFF" }, { k: "reddit", icon: "R", name: "Reddit API", desc: "Live subreddit data and real metrics", col: "#FF4500" }].map((int, idx) => (
+          <div key={int.k}>
+            {idx > 0 && <div style={{ borderTop: `1px solid ${COLORS.border}`, margin: "20px 0" }} />}
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+              <div style={{ width: 32, height: 32, borderRadius: 8, background: `${int.col}20`, border: `1px solid ${int.col}30`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, color: int.col }}>{int.icon}</div>
+              <div style={{ flex: 1 }}>
+                <p style={{ fontSize: 13, fontWeight: 500, color: COLORS.textPri }}>{int.name}</p>
+                <p style={{ fontSize: 11, color: COLORS.textMut }}>{int.desc}</p>
+              </div>
+              <Badge>Not connected</Badge>
+            </div>
+            <div style={{ display: "flex", gap: 10 }}>
+              <Input placeholder={int.k === "stripe" ? "sk_live_..." : "Client ID / Secret"} style={{ flex: 1 }} />
+              <Btn onClick={() => save(int.k)} size="sm">{saved === int.k ? "✓ Saved" : "Connect"}</Btn>
+            </div>
+          </div>
+        ))}
+      </Card>
+
+      {/* Notifications */}
+      <Card style={{ padding: 24, marginBottom: 16 }}>
+        <p style={{ fontFamily: "'Syne',sans-serif", fontWeight: 700, fontSize: 13, color: COLORS.textPri, marginBottom: 16 }}>Notifications</p>
+        {[{ k: "weekly", l: "Weekly performance report", d: "AI-generated summary every Monday" }, { k: "opps", l: "Daily opportunity alerts", d: "Threads matching your products" }, { k: "rev", l: "Revenue attribution alerts", d: "When a Reddit click converts" }, { k: "shadow", l: "Shadowban detection", d: "If your post becomes invisible" }].map(item => (
+          <div key={item.k} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+            <div><p style={{ fontSize: 13, color: COLORS.textPri }}>{item.l}</p><p style={{ fontSize: 11, color: COLORS.textMut }}>{item.d}</p></div>
+            <div onClick={() => setNotifs(prev => ({ ...prev, [item.k]: !prev[item.k] }))} style={{ width: 40, height: 22, borderRadius: 11, background: notifs[item.k] ? COLORS.brand : COLORS.border, cursor: "pointer", position: "relative", transition: "background 0.2s", flexShrink: 0 }}>
+              <div style={{ position: "absolute", top: 2, left: notifs[item.k] ? 20 : 2, width: 18, height: 18, borderRadius: "50%", background: "white", transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.3)" }} />
+            </div>
+          </div>
+        ))}
+      </Card>
+
+      <div style={{ padding: 16, borderRadius: 10, background: "rgba(74,158,255,0.05)", border: "1px solid rgba(74,158,255,0.12)", display: "flex", gap: 12 }}>
+        <span style={{ color: COLORS.info, flexShrink: 0 }}>🛡</span>
+        <div>
+          <p style={{ fontSize: 13, fontWeight: 600, color: COLORS.textPri, marginBottom: 4 }}>Compliance-First Platform</p>
+          <p style={{ fontSize: 12, color: COLORS.textSec, lineHeight: 1.5 }}>Subramp does <strong style={{ color: COLORS.textPri }}>not</strong> auto-post to Reddit. All content is manually copied and posted by you. You are responsible for following subreddit rules.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── MAIN APP ──────────────────────────────────────────────────────────────────
+
+export default function App() {
+  const [authed, setAuthed] = useState(false);
+  const [user, setUser] = useState("");
+  const [page, setPage] = useState("dashboard");
+
+  if (!authed) return (
+    <>
+      <style>{css}</style>
+      <AuthPage onAuth={(email) => { setUser(email); setAuthed(true); }} />
+    </>
+  );
+
+  const pages = {
+    dashboard: <DashboardPage />,
+    discover: <DiscoverPage />,
+    campaigns: <CampaignsPage />,
+    history: <HistoryPage />,
+    analytics: <AnalyticsPage />,
+    settings: <SettingsPage user={user} />,
+  };
+
+  return (
+    <>
+      <style>{css}</style>
+      <div style={{ display: "flex", minHeight: "100vh", background: COLORS.bg }}>
+        <Sidebar active={page} setPage={setPage} user={user} onSignOut={() => setAuthed(false)} />
+        <main style={{ flex: 1, overflowY: "auto", maxHeight: "100vh" }}>
+          {pages[page]}
+        </main>
+      </div>
+    </>
+  );
 }
