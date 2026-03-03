@@ -3,6 +3,8 @@
 
 import { useState, useEffect, useRef } from "react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell } from "recharts";
+import { db } from "@/lib/db";
+import { id } from "@instantdb/react";
 
 const COLORS = {
   bg: "#080A0F", bgEl: "#0D1117", bgOv: "#111820", border: "#1C2530",
